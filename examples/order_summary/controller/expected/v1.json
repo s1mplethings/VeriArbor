@@ -1,0 +1,32 @@
+{
+  "orders": [
+    {
+      "order_id": "O1",
+      "goods_cents": 1600,
+      "shipping_cents": 1000,
+      "total_cents": 2600
+    },
+    {
+      "order_id": "O2",
+      "goods_cents": 2400,
+      "shipping_cents": 1000,
+      "total_cents": 3400
+    },
+    {
+      "order_id": "O3",
+      "goods_cents": 5000,
+      "shipping_cents": 0,
+      "total_cents": 5000
+    }
+  ],
+  "totals": {
+    "goods_cents": 9000,
+    "shipping_cents": 2000,
+    "total_cents": 11000
+  },
+  "diagnostics": {
+    "input_rows": 3,
+    "accepted_rows": 3,
+    "rejected_rows": 0
+  }
+}

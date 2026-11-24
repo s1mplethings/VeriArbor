@@ -1,0 +1,4 @@
+order_id,sku,quantity,unit_price_cents
+B1,SKU-Z,1,1999
+B2,SKU-A,1,2000
+B3,SKU-Z,1,2001

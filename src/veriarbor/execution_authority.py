@@ -3,10 +3,10 @@
 Effect values reuse the host's declared domains; operation names below map to
 those domains rather than introducing a second effect permission taxonomy.
 """
-from dataclasses import dataclass, field, fields, asdict
+from dataclasses import dataclass, field, asdict
 from enum import StrEnum
-from datetime import datetime, timezone
-from collections.abc import Mapping
+
+from .model import (FrozenDict, ImmutableRecord, freeze, stable_hash, utc_now)
 
 
 class ExecutionMode(StrEnum):
@@ -20,34 +20,6 @@ class PermitStatus(StrEnum):
     CONSUMED = 'CONSUMED'
     REVOKED = 'REVOKED'
     EXPIRED = 'EXPIRED'
-
-
-def utc_now():
-    return datetime.now(timezone.utc).isoformat()
-
-
-class FrozenDict(dict):
-    def _blocked(self, *a, **kw):
-        raise TypeError('immutable authority data')
-    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _blocked
-    def __deepcopy__(self, memo):
-        return self
-
-
-def freeze(value):
-    if isinstance(value, Mapping):
-        return FrozenDict({k: freeze(v) for k, v in value.items()})
-    if isinstance(value, (list, tuple)):
-        return tuple(freeze(v) for v in value)
-    return value
-
-
-class ImmutableRecord:
-    def __post_init__(self):
-        for f in fields(self):
-            object.__setattr__(self, f.name, freeze(getattr(self, f.name)))
-    def as_dict(self):
-        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -248,7 +220,6 @@ class CriticalCheckRegistry:
 
     def identity(self, checker_id):
         import ast,inspect,textwrap,platform,json
-        from .model import stable_hash
         row=self._checkers[checker_id];checker=row['callable']
         source=ast.dump(ast.parse(textwrap.dedent(inspect.getsource(checker))),include_attributes=False)
         closure={k:v for k,v in inspect.getclosurevars(checker).nonlocals.items()}

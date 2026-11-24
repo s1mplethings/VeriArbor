@@ -1,0 +1,9 @@
+{
+  "kind": "SIMULATED_USER_REVISION",
+  "applicable_after": "partial version-1 artifact exists",
+  "version": "2",
+  "stories": ["ST-01", "ST-02"],
+  "instruction": "同一天、同一科目、同一题目的重复记录，仅最后一条有效记录计入汇总；保留被替代记录的行号及 superseded 诊断。其他要求不变。",
+  "expected": {"count": 2, "total_minutes": 23, "by_subject": {"math": 15, "network": 8}},
+  "delivery": "Apply through normal Host user revision and update the canonical story document. Do not put the changed business rule in Worker prompts, plan goals or recovery messages."
+}

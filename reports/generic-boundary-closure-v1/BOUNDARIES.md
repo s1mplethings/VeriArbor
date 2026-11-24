@@ -1,5 +1,45 @@
 # Generic boundary audit — qualification remains open
 
+2026-11-19 Persona-only maintenance (current user scope; not generic completion):
+
+| Existing entry | Delegation and evidence scope |
+| --- | --- |
+| `completion.application_adapter` | Exact operator-owned source and checker-source hash → install into existing ProjectSession registry; no replacement runtime. T1 offline normal Session and final-wire capture. |
+| `completion.provider_partitions` | Gateway → original `provider_api_budget.reserve_call` lock and cumulative ledger; predecessor calls count, no additional allowance. T1 fixture only. |
+| `ContextReferenceResolver` projection/pages | Authorized hash-bound values only → existing exchange and final wire preflight; required semantic content remains, oversize refuses. T2 fixture only. |
+| `revise-sources` original seeded workspace | Same RunStore configuration revision; only exact original input/seed hashes, no successful/UNKNOWN business reuse. T2 and actual non-dispatching revision. |
+| `completion.execution_window_extension` | Explicit later authorization bound to original window and project/ledger → immutable same-store extension. Does not change original timestamps or token/call limits. T2 fixture; no real renewal authorized or registered yet. |
+| Authorized resource revision | Existing requirement/config revision validates exact parent, original authorization, ledger and before/after limits; only input-token and planning-decision increases are supported. Existing shared ledger retains every call; later review revisions retain the approved reference. T2 resource fixture only; no actual increase registered. |
+
+Current bounded evidence: `reports/persona-delivery-20261119/20261119-121844`.
+Historical Persona monkeypatch launchers remain evidence only; the new configured
+adapter path replaces their operational role. No real Demo qualification is implied.
+
+2026-11-19 explicit three-project task (separate from the historical generic-only scope):
+
+| Existing boundary / task-local entry | Delegation and bounded evidence |
+| --- | --- |
+| GoalComposer application capability compilation | Compiler leaf goal and config goal must agree; top-level CapabilityContract uses that compiled semantic identity. Actual ACFV compiler/Admission replay and genuine semantic-change rejection: `reports/three-project-trial-20261119/20261119-014220/check-02-acfv-contract`. |
+| SCC / ACFV Adapter run deadline | Same Host `execution_deadline`, FileRunStore execution-window, Session cancellation and Gateway receive cancellation. Actual imports, persisted-window resume and cancellation controls: same batch `check-05-adapter-deadline`. Cooperative cancellation; in-flight inventory retains its existing timeout. |
+| ACFV task-local preparation/launch.py | Explicit current Core/Host/Adapter import identities → existing InstanceRegistry → unchanged run_phase authority. Import/config/signature check: same batch `check-03-acfv-entry`; no production call or business qualification. |
+| SCC task-local SCC-launch.py | Explicit current source imports → existing SCC run_phase; same batch `check-06-scc-entry`. User subsequently deferred SCC production. |
+| Shared nullable root parsing and Host start preflight | Existing root-parent normalization now precedes tree compilation; formal requirement validation precedes state creation. Real failure inputs: same batch `check-07-acfv-null-root` and `check-13-requirement-preflight`. |
+| Persona project-local launch_persona.py / persona.observe@1 / Root consumer | Existing Host CLI/build_session, registered application compiler, Admission, DAGRunner, RecordedCompletionClient, Gateway, ExecutionAuthority and Root commit. Same batch `check-11-persona-session` proves offline fixture positive/negative receipts; `check-14-persona-successor-preflight` validates actual configuration. Real Planner later stopped before Worker/observer; no real Demo or live-observation qualification. |
+| Persona control/resume_with_feedback.py | Frozen project launcher → unchanged Host resume --feedback and original window/ledger. Private application Gateway profile avoids restarting the shared service. No alternate planner, budget ledger or receipt authority. |
+
+No current full-profile qualification or real Provider success is implied by these short checks.
+
+2026-11-18 task-local additions (qualification: `reports/dual-tree-20261118`):
+
+| Entry | Existing authority delegation |
+| --- | --- |
+| `run_goal_driven.py revise` | Exact frozen config lineage → Host `GoalAcceptance.revise_requirements` → same acceptance document/history; no budget/effect expansion or Worker revision authority |
+| `tools/run_current_host.ps1` | Explicit current Core/Host import pair → unchanged Host CLI; no replacement runtime or billing authorization |
+| `growth_constraints` project file | Existing AdmissionPolicy / admit_proposal → tree commit → original Permit effect/commit recheck |
+| requirement document bindings / near goals | Existing ContextPacker and GoalAcceptance.propose; root obligations and independent Checker remain required |
+
+No new store, planner, executor, evidence authority or external product is introduced.
+
 Authority: `contract.json`, task `VERIARBOR_GENERIC_BOUNDARY_CLOSURE_V1`.
 The explicit scope amendment replaces the previous ACFV completion conditions.
 This inventory records inspected paths; it is not a claim of exhaustive entry coverage.
@@ -131,3 +171,99 @@ pointer commit, two real governed E2Es with process exit after human submission,
 original Session restart through the UI callback, original receipt-bound proxy
 calibration, and objective-check failure despite HIGH preference. Weak/misaligned
 proxies cannot become blocking evidence; preferences never mint VERIFIED receipts.
+
+
+2026-11-18 current-evidence follow-up (`reports/current-evidence-20261118`):
+- CLI prepare/preflight/status/report/resume delegate to `current_goal_config`,
+  validating the existing config-event hash chain; revise remains GoalAcceptance
+  authority and is registration-only. No parallel config store.
+- Root structured requirements input and supporting checker source hashes delegate
+  to the existing RootCheck / ExecutionAuthority / GoalAcceptance receipt path.
+- Required document identity refresh remains ContextPacker + existing read-subject
+  contract repair, with exact formally revised source identity.
+- No sustained-concurrency closure claim: the normal-entry late-B probe still fails.
+2026-11-18 refactor registration (qualification: `reports/refactor-20261118`):
+
+| Formal route | Existing authority owner / regression |
+| --- | --- |
+| revise / extend registration and owner consumption | project_strategy registration/application → GoalAcceptance.change_requirements atomic configuration pointer; test_refactor_authority interruption/idempotence and test_refactor_continuous normal CLI |
+| Final graph binding resolution | leaf_contract.resolve_requirement_bindings → compiler / Admission / Permit; test_refactor_mainpath semantic related/unrelated controls |
+| DAG nonblocking continuation | original ProjectSession session.lock → existing DAGRunner coordinator; test_refactor_mainpath late B and continuous scenario |
+| local.command declared product invocation | existing ExecutorRegistry / Permit effects → CommandExecutor → NodeCommitReceipt → RootCheck; test_refactor_cli_cases actual processes |
+| Existing consumer binding switch | operator-bound local.python-test receipt → ExecutionAuthority.validate_component_switch → normal Admission / DAG / publication; test_refactor_compatibility |
+
+Historical failures above remain historical; this registration alone grants no qualification.
+
+
+2026-11-19 Persona operator review reevaluation registration (bounded engineering
+proof in `reports/persona-delivery-20261119/20261119-121844`; no business delivery claim):
+
+| Formal entry | Existing authority delegation / evidence |
+| --- | --- |
+| Project `persona_user.py --reevaluate-review [--review-node]` → hash-bound `persona_review.py` | Current committed goal config plus sources/core_sources/checker_sources/checker identity checks; original application/session locks; normal build_session installs configured Adapter. Requires an already admitted review and Root closure, frozen external review and applicable candidate/interaction/criterion/four Provider receipts. Denies all Provider calls and unrelated pending execution; does not create business nodes, run, ledger or data service. |
+| `runtime.governed.admit_declared_tree(..., retry_node=existing_review)` | Original ExecutionAuthority resolves current requirement bindings for the retry downstream closure and submits derived update_config plus retry through normal Admission. Strategy capabilities describe actual proposed operations only; retained all-tree capabilities remain known context. Existing observation producer and its authenticated receipt remain unchanged. No relaxed requirement/strategy gate. |
+| Existing review/Root execution and acceptance | Same DAGRunner validates reuse, invalidates the selected downstream closure and publishes new attempts/NodeCommitReceipt; same GoalAcceptance.record consumes actual Root evidence. This is explicit operator reevaluation after independent text review, not autonomous Planner work. |
+
+Evidence: `T3-review-reevaluation-01` preserves the strategy mismatch failure;
+`T3-review-reevaluation-02` preserves the requirement-binding rejection;
+subsequent attempts remain in place. Final `check-37-T3-review-final` and
+`T3-review-reevaluation-04/result.json` show TEST_FIXTURE_ONLY PASS: only review
+and root-check execute, Root VERIFIED, acceptance complete, original observe
+receipt / ledger / Planner decisions / business data unchanged, zero added
+Provider or Planner calls. The final fixture is not a real Persona Demo or a
+real external semantic review of generated business code. Formal project
+registration is `revision-review-entry.log` (APPLIED config identity
+`50a836d98d02c93d4347df423b14203713342eedfd45fa89657691fe07d02547`).
+
+### Persona continuation preparation (unvalidated, 2026-11-19)
+
+Shared GoalComposer public binding constraint now declares existing whole-proposal requirement/gap policy and reports absolute decision_audit errors. Explicit API allowance amendment delegates to existing hashed resource revision/config chain and cumulative ledger, preserving dialog partition; no new authority. These follow decision-09 and are NOT VALIDATED, not registered for paid resume. Evidence: reports/persona-delivery-20261119/20261119-121844/binding-fix-pending-validation.md and T2-api-resource-notes.md.
+
+Qualification update: Persona T2 passedcheck38; T1 actualrequest/compiler assertions check38 plus independent predicatecheck41 support bounded qualification, with failures preserved. Source21218d5b/configa2d25efe formallyapplied. Actualdecision11 fails declaredSchema, noWorker ordialog completion. See Persona finalREPORT; no general/full-profile claim.
+# 2026-11-19 sunlight/foundation amendment
+
+Existing goal-driven public config now distinguishes worker_instructions and
+node-local requirement_refs. Existing Compiler owns output_ports/read_bindings;
+DAGRunner resolves them through ComponentPackages.committed_artifacts and original
+ExecutionAuthority receipts. No new executable/store authority is introduced.
+Existing revise publishes same-goal model-parameter/observation configuration
+through GoalAcceptance's configuration_commit without fake requirement revisions.
+RecordedCompletionClient selects a response allocation bounded by the configured
+request and the original shared ledger snapshot; reserve_call remains the atomic
+dispatch owner. LLMExecutor classifies exact stream causes; ProjectSession follows
+reconciliation's hash-bound original attempt. Gateway saves incomplete streams as
+diagnostic artifacts, never committed actions. Qualification is the bounded
+R1–R6/P1 report at reports/sunlight-foundation-20261119-191636, not a full C01–C10 run.
+
+
+2026-11-19 allocation round: `ProjectSession.proposal_base/submit_proposal` delegate to
+GoalComposer.compile_proposal → original Admission/ExecutionAuthority → DAGRunner.
+`GoalComposer.worker_allocation_proposal` accepts only authenticated pending Worker
+responses under original configuration ceilings and uses that same compiler/admission.
+`run_goal_driven.py observe` → project_strategy.revise_local_observation → existing
+configuration/GoalAcceptance revision → public Session submission; no Provider client
+construction or window extension. Qualified existing artifacts are checked by the existing
+ComponentPackages/ExecutionAuthority owners. Evidence: foundation-allocation-20261119-221245,
+selected K1/K2/K3 only; not a full profile qualification.
+
+2026-11-19: Existing Session.submit_proposal delegates one bounded decision to the original Session loop. Existing Admission owns unordered write rejection and active-Permit retirement checks; DAGRunner consumes retry-root unions. No new runtime entry or ledger. Qualification limitations: reports/branch-confluence-20261119-231947.
+
+
+2026-11-20 v0.1 preview: new CLI authorize-budget delegates to scripts/provider_api_budget.authorize_increment and the existing locked production ledger, preserving before-limits and immutable historical calls. Stage reserve checks run under that same ledger lock. Existing Admission/commit_tree own preview restrictions and shared effective-write conflict checks; existing project_strategy revision path owns related-active checks. Recorded definitely-unsubmitted planning stop recovery uses existing Permit revoke/resource closure; UNKNOWN is not released. Qualification: selected V1–V3 only in developer-preview-20261120-000837, not full C01–C10. Formal live release remains BLOCKED.
+
+
+2026-11-20 local acceptance closure: observe's optional committed entrypoint delegates to project_strategy.revise_local_observation, original ExecutionAuthority, Session and RootCheck. Host-derived observation binding is immutable evidence in existing RunStore, not another registry or planner. Exact abandoned proposal isolation runs within the existing authority lock and fences the Permit without closing UNKNOWN resource/Provider reservations. Qualification: formal local Root plus selected negatives in local-acceptance-closure-20261120-090238; historical generic profile not rerun.
+
+
+### Goal routing bounded maintenance
+
+2026-11-22 scoped semantic maintenance: existing observe/revise_local_observation and
+validate_observation_production delegate retained publication reads to
+ComponentPackages.observed_artifacts -> original ExecutionAuthority historical receipt
+validation and artifact digest checks. Admission is unchanged. This read-only path
+requires the original NOT_APPLIED reconciliation, its checker receipt and RunStore event;
+ordinary committed_artifacts still rejects stale execution epochs. Qualification is
+limited to reports/semantic-consistency-20261122, not the complete generic profile.
+Existing entries only: build_session → original GoalComposer/ProjectSession; RecordedCompletionClient → routing projection/selection → original Gateway and budget reservation; resource revision → existing authorization validator; text_wire → original BoundApplication adapter. ACFV tool phase schema and runtime share its existing identity owner. No new runtime/store/ledger. Evidence: reports/goal-agent-routing-20261120-1204. Offline Session upgrade, denied pricing/authority and public Root recovery are qualified only by selected tests; real advanced-model continuation and full generic profile are NOT_VERIFIED.
+
+2026-11-20 bounded continuation: existing run_goal_driven.execution_deadline accepts an exact stage declaration for new runs, delegates the first-request clock to original provider_api_budget.stage_execution_window; no second clock or ledger. Selected window checks only in video-projects-live-20261120-152844; not full generic profile qualification.

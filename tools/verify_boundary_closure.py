@@ -8,10 +8,10 @@ GATEWAY=Path('D:/cgkn-provider-api-lab')
 
 def identity():
     rows={}
-    for label,root,folders in [('core',ROOT,['src','tests','tools']),('host',HOST,['cgkn','tests','config','scripts','experiments','tools','contracts','governance']),('gateway',GATEWAY,['src','tests'])]:
+    for label,root,folders in [('core',ROOT,['src','tests','tools','examples','docs']),('host',HOST,['cgkn','tests','config','scripts','experiments','tools','contracts','governance','docs']),('gateway',GATEWAY,['src','tests','docs'])]:
         for folder in folders:
             for path in sorted((root/folder).rglob('*')):
-                if path.is_file() and '__pycache__' not in path.parts and path.suffix in {'.py','.json','.toml','.yaml','.yml','.ps1','.sh'}:
+                if path.is_file() and '__pycache__' not in path.parts and path.suffix in {'.py','.json','.toml','.yaml','.yml','.ps1','.sh','.md','.csv','.txt'}:
                     rows[label+'/'+path.relative_to(root).as_posix()]=hashlib.sha256(path.read_bytes()).hexdigest()
         for name in ['AGENTS.md','pyproject.toml','pytest.ini','conftest.py']:
             path=root/name
@@ -36,6 +36,8 @@ def main():
     host=request if args.profile=='request' else ['tests/providers','tests/protocol','tests/agent','tests/project_agent','tests/runtime','tests/state','tests/executors','tests/execution','tests/architecture','tests/test_provider_api_budget.py','tests/application/test_goal_driven.py']
     host=[*host,'tests/application/test_generic_gateway_chain.py']
     if args.profile=='full':
+        host += ['tests/application/test_dual_tree_integration.py','tests/application/test_current_evidence.py']
+        host += [str(p.relative_to(HOST)).replace('\\','/') for p in sorted((HOST/'tests/application').glob('test_refactor_*.py'))]
         host += ['tests/application/software_project','tests/test_artifact_driven_kernel.py',
                  'tests/test_provider_transport.py','tests/project_isolation','tests/experiments',
                  'tests/test_leanloop.py','tests/test_veriarbor_substitution_provenance.py']
@@ -56,7 +58,7 @@ def main():
         commands.append(('test-coverage',HOST,['D:/anaconda/python.exe','scripts/test_architecture_gate.py']))
     results=[]
     for label,cwd,cmd in commands:
-        if label in {'host','core','gateway'}:cmd += ['--junitxml='+str(out/(label+'.xml'))]
+        if label in {'host','core','gateway'}:cmd += ['--junitxml='+str(out/(label+'.xml')), '--basetemp='+str(out/(label+'-work'))]
         print('Running',label,flush=True);started=time.time()
         with (out/(label+'.log')).open('w',encoding='utf-8') as log:
             code=subprocess.call(cmd,cwd=cwd,env=env,stdout=log,stderr=subprocess.STDOUT)

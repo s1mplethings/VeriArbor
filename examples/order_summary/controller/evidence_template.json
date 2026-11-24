@@ -1,0 +1,113 @@
+{
+  "template_only": true,
+  "formal_receipt": false,
+  "overall_status": "NOT_RUN",
+  "repository_identity": null,
+  "configuration_identity": null,
+  "current_requirement_revision": null,
+  "authorization_reference": null,
+  "provider_observation": {
+    "status": "NOT_RUN",
+    "model": null,
+    "calls": null,
+    "cost": null
+  },
+  "tracks": {
+    "acceptance_identity": "NOT_RUN",
+    "document_consumption": "NOT_RUN",
+    "continuous_growth_offline": "NOT_RUN",
+    "live_self_growth": "NOT_RUN",
+    "live_document_exclusive": "NOT_RUN",
+    "live_dynamic_overlap": "NOT_RUN"
+  },
+  "gates": {
+    "G1": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G2": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G3": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G4": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G5": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G6": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G7": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G8": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G9": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G10": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G11": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G12a": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G12b": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    },
+    "G12c": {
+      "status": "NOT_RUN",
+      "command": null,
+      "evidence_paths": [],
+      "limits": null
+    }
+  },
+  "original_failures": [],
+  "retests": [],
+  "open_questions": [],
+  "note": "Report index only. Actual authority remains in the existing VeriArbor events and receipts; never fabricate missing records."
+}

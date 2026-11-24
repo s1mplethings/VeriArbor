@@ -5,7 +5,7 @@ from contextvars import ContextVar
 from enum import StrEnum
 import math
 
-from .execution_authority import ImmutableRecord, utc_now
+from .model import ImmutableRecord, utc_now
 
 
 class GovernanceError(ValueError):

@@ -1,0 +1,32 @@
+{
+  "orders": [
+    {
+      "order_id": "X9",
+      "goods_cents": 2100,
+      "shipping_cents": 0,
+      "total_cents": 2100
+    },
+    {
+      "order_id": "X1",
+      "goods_cents": 1200,
+      "shipping_cents": 1000,
+      "total_cents": 2200
+    },
+    {
+      "order_id": "X4",
+      "goods_cents": 3600,
+      "shipping_cents": 0,
+      "total_cents": 3600
+    }
+  ],
+  "totals": {
+    "goods_cents": 6900,
+    "shipping_cents": 1000,
+    "total_cents": 7900
+  },
+  "diagnostics": {
+    "input_rows": 3,
+    "accepted_rows": 3,
+    "rejected_rows": 0
+  }
+}

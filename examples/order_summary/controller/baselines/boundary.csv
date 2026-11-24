@@ -1,0 +1,4 @@
+order_id,sku,quantity,unit_price_cents
+B1,K,1,2999
+B2,K,1,3000
+B3,Z,1,3001

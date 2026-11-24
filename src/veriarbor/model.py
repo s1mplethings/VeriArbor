@@ -1,7 +1,15 @@
-"""Serializable generic inputs; no host imports or concrete persistence."""
-from dataclasses import asdict, dataclass, field
+"""Serializable generic inputs; no host imports or concrete persistence.
+
+This module is the dependency floor of the library: the shared immutable-record
+primitives and the evidence-scope validation live here so that boundary types
+(Port) and governance/authority records do not have to reach up into higher
+policy modules. Nothing in this module imports another veriarbor module.
+"""
+from dataclasses import asdict, dataclass, field, fields
 from enum import StrEnum
 from hashlib import sha256
+from datetime import datetime, timezone
+from collections.abc import Mapping
 import json
 
 
@@ -9,6 +17,35 @@ def stable_hash(value):
     raw = value if isinstance(value, bytes) else json.dumps(
         value, sort_keys=True, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode()
     return sha256(raw).hexdigest()
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class FrozenDict(dict):
+    def _blocked(self, *a, **kw):
+        raise TypeError('immutable authority data')
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = __ior__ = _blocked
+    def __deepcopy__(self, memo):
+        return self
+
+
+def freeze(value):
+    if isinstance(value, Mapping):
+        return FrozenDict({k: freeze(v) for k, v in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(freeze(v) for v in value)
+    return value
+
+
+class ImmutableRecord:
+    """Frozen-dataclass base for authority/evidence records, not an own store."""
+    def __post_init__(self):
+        for f in fields(self):
+            object.__setattr__(self, f.name, freeze(getattr(self, f.name)))
+    def as_dict(self):
+        return asdict(self)
 
 
 class NodeKind(StrEnum):
@@ -69,6 +106,27 @@ class Evidence:
                 and bool(self.checker_versions)
                 and all(objects.get(k) == v and bool(v) for k, v in self.object_versions.items())
                 and all(checkers.get(k) == v and bool(v) for k, v in self.checker_versions.items()))
+
+
+def validate_evidence(evidence, *, consumer, required_scope=None, required_context=None,
+                      required_metadata=(), required_context_hash=None):
+    """Evidence-scope validation shared by Port policy and capability gates.
+
+    An allow-list is restrictive when present; an explicit deny always wins.
+    This is a pure function over the Evidence type, so it lives beside it rather
+    than in a gate or boundary module.
+    """
+    if consumer in evidence.forbidden_for or (evidence.usable_for and consumer not in evidence.usable_for):
+        return 'PORT_EVIDENCE_SCOPE_REJECT'
+    if any(not getattr(evidence, key, None) for key in required_metadata):
+        return 'PORT_EVIDENCE_SCOPE_REJECT'
+    if any(evidence.scope.get(k) != v for k, v in (required_scope or {}).items()):
+        return 'PORT_EVIDENCE_SCOPE_REJECT'
+    if required_context_hash is not None and evidence.context.get('artifact_hash') != required_context_hash:
+        return 'CONTEXT_BINDING_REJECT'
+    if any(evidence.context.get(k) != v for k, v in (required_context or {}).items()):
+        return 'CONTEXT_BINDING_REJECT'
+    return 'VALID'
 
 
 @dataclass(frozen=True)

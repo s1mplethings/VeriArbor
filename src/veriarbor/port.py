@@ -15,7 +15,7 @@ class Port:
     evidence_policy: dict = field(default_factory=dict)
 
     def validate_evidence(self, evidence):
-        from .capability import validate_evidence
+        from .model import validate_evidence
         return validate_evidence(evidence, consumer=self.port_id, **self.evidence_policy)
 
     def __post_init__(self):

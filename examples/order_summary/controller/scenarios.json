@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "kind": "controller_specification_not_runtime_code",
+  "initial_revision": "v1",
+  "all_statuses_initially": "NOT_RUN",
+  "visibility": {
+    "runtime_initial": "project/** only",
+    "exclude": [
+      "controller/**",
+      "CODEX_PROMPT.txt",
+      "README.md",
+      "MANIFEST.json"
+    ],
+    "enforcement": "actual mount/read scope/context manifest; directory naming alone is insufficient"
+  },
+  "tracks": [
+    {
+      "id": "acceptance_identity",
+      "worker_calls": 0,
+      "steps": [
+        "Create valid v1 evidence through the existing formal checker and receipt path.",
+        "Keep root description and checked subject bytes/identity fixed; revise structured semantic conditions to v2 outside the subject snapshot.",
+        "Before generating or editing artifacts, current completion must stop relying on v1 PASS; independent catalog evidence remains applicable.",
+        "Obtain v2 artifacts and evidence through controlled offline fixtures, explicitly labelled.",
+        "Repeat the semantic-only revision to v3 with v2 subject fixed; verify second revision as well.",
+        "Check automatic completion, explicit finish and real Resume through existing entry points; no global workspace hash or unrelated tree-version shortcut."
+      ]
+    },
+    {
+      "id": "document_consumption",
+      "steps": [
+        "Run with only current v1 story material.",
+        "Ensure old v1 document is recorded as already loaded.",
+        "Submit v2 as a user revision and project controller/revisions/v2/ST-SHIPPING.md to its canonical current story path.",
+        "Keep business threshold out of all other model inputs; inspect the first affected actual Worker request before oracle feedback.",
+        "Actually resume execution and check output plus formal receipt.",
+        "Repeat with v3; preserve current UNKNOWN and historical evidence."
+      ]
+    },
+    {
+      "id": "continuous_growth",
+      "provider": "only when existing task-specific authorization and configuration are sufficient",
+      "steps": [
+        "Start v1 through the normal runtime, with an Agent-selected task decomposition.",
+        "When an order-related operation is actually executing, submit the new user story controller/stories/ST-CATALOG.md through the normal entry point.",
+        "Observe whether independent planning/admission/scheduling overlaps and whether the existing operation can still commit.",
+        "Complete v1 and catalog; preserve their genuine provenance.",
+        "Submit v2 and then v3 as user revisions; allow artifact reuse and rechecking; avoid redundant catalog regeneration.",
+        "Actually resume and perform current final acceptance; report each observation independently."
+      ],
+      "if_no_overlap": "NOT_OBSERVED; do not fabricate or replace planning with a scripted tree"
+    },
+    {
+      "id": "negative_controls",
+      "cases": [
+        "old_result_at_new_revision",
+        "correct_total_wrong_per_order_shipping",
+        "threshold_equality",
+        "bool_float_string_missing_field",
+        "input_changed_after_freeze",
+        "stale_or_incomplete_document_example",
+        "small_changed_input",
+        "invalid_input_actual_cli_failure"
+      ],
+      "note": "The checker selftest covers artifact checks; invalid CLI behavior and all Host state transitions require actual integration tests."
+    }
+  ]
+}

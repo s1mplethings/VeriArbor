@@ -1,0 +1,5 @@
+{
+  "shared_rules": "veriarbor.growth@1",
+  "requirements_ref": "requirements",
+  "mutable_scope": ["main.py", "src", "tests", "example-output.json", "PROJECT.md", "AGENTS.md"]
+}

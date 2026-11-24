@@ -1,7 +1,7 @@
 """Shared execution effect scope; injected Host authority owns every decision."""
 from contextvars import ContextVar
 from contextlib import contextmanager
-from veriarbor.execution_authority import ExecutionMode
+from .execution_authority import ExecutionMode
 
 _scope=ContextVar('node_effect_authority',default=None)
 _provider_reserved=ContextVar('node_provider_reserved',default=False)
@@ -21,7 +21,7 @@ def execution_scope(authority,permit_id):
 def guard_effect(request,operation,*,resource_usage=None):
     mode=ExecutionMode(request.metadata.get('execution_mode','GOVERNED'))
     if mode=='LEGACY':
-        from veriarbor.governance import require_legacy
+        from .governance import require_legacy
         require_legacy(project_id=request.project_id,run_id=request.run_id)
         import warnings
         warnings.warn('LEGACY effect transport: unmanaged lineage',RuntimeWarning)
@@ -43,7 +43,7 @@ def guard_effect(request,operation,*,resource_usage=None):
 
 def require_provider_context(execution_mode='GOVERNED'):
     if execution_mode=='LEGACY':
-        from veriarbor.governance import require_legacy
+        from .governance import require_legacy
         require_legacy();return None
     if execution_mode!='GOVERNED' or _scope.get() is None:raise ValueError('PERMIT_REQUIRED')
     authority,pid=_scope.get();authority.validate_permit(pid)

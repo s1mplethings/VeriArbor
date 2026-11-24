@@ -7,7 +7,7 @@ from enum import StrEnum
 import math
 import operator
 
-from .model import Evidence, stable_hash
+from .model import Evidence, stable_hash, validate_evidence
 from .execution_authority import CriticalCheckSpec
 
 
@@ -22,6 +22,53 @@ class GateStatus(StrEnum):
 STAGES = ('IMPLEMENTED', 'EXECUTED', 'SEMANTIC_VERIFIED',
           'UTILITY_VERIFIED', 'GENERALIZATION_VERIFIED')
 RUNTIME_STATES = ('PROPOSED', 'ADMITTED', 'EXECUTING', 'EXECUTED', 'GATED')
+
+# Shared defaults are policy, not a score or another authority. Project files
+# may tighten them; only the existing Host user-revision path changes intent.
+GROWTH_RULE_VERSION = 'veriarbor.growth@1'
+GROWTH_DEFAULTS = {'meaning':'USER_CONTROL', 'behavior':'BOUNDED', 'implementation':'EXPLORE'}
+
+
+def growth_decision(*, aspect, operation, level=None, hard_constraints=True,
+                    refinement=None, prior_refinement=None,
+                    dependencies=(), conflicts=(), affected=(),
+                    compatibility_established=True, isolated_candidate=False):
+    """Explain admitted directions without pretending to judge natural language.
+
+    Refinement is a set of source-backed scope/observable/case facts, not tree
+    depth, wording, cost or time. New facts remain candidates until independently
+    supported. Duplicate facts cannot produce another information contribution.
+    """
+    if aspect not in GROWTH_DEFAULTS:raise ValueError('unknown growth aspect')
+    level=level or GROWTH_DEFAULTS[aspect]
+    if level not in {'USER_CONTROL','BOUNDED','EXPLORE'}:raise ValueError('unknown fixation level')
+    if operation not in {'refine','replace','explore','prune','revise'}:raise ValueError('unknown growth direction')
+    allowed=bool(hard_constraints)
+    reason='within existing authority'
+    if not allowed:reason='hard constraint'
+    elif operation=='revise' or (level=='USER_CONTROL' and operation not in {'refine','explore'}):
+        allowed=False;reason='existing user revision authority required'
+    elif aspect=='behavior' and operation in {'replace','prune'}:
+        allowed=False;reason='behavior compatibility evidence required'
+    if allowed and not compatibility_established:
+        if level!='EXPLORE' or not isolated_candidate:
+            allowed=False;reason='current compatibility evidence required; speculative candidate must remain isolated'
+        else:reason='isolated candidate only; no bound consumer replacement authorized'
+    facts=refinement or {};prior=prior_refinement or {}
+    if set(facts)-{'scope','observables','cases'}:raise ValueError('unknown refinement facet')
+    def normalized(value):
+        if not isinstance(value,list) or any(not isinstance(x,dict) or set(x)!={'fact','source'}
+                or not all(isinstance(v,str) and v.strip() for v in x.values()) for x in value):
+            raise ValueError('refinement facts require text and source')
+        return {stable_hash(x) for x in value}
+    added={k:sorted(normalized(v)-normalized(prior.get(k,[]))) for k,v in facts.items()}
+    added={k:v for k,v in added.items() if v}
+    return {'level':level,'allowed':allowed,'reason':reason,'direction':operation,
+            'executable':allowed and not dependencies and not conflicts,
+            'waiting_for':list(dependencies),'conflicts':list(conflicts),'affected':list(affected),
+            'required_rechecks':list(affected) if operation in {'replace','prune'} else [],
+            'information_candidates':added,'semantic_information_status':'UNVERIFIED' if added else 'NO_NEW_FACTS',
+            'result_contribution':None}
 
 
 @dataclass(frozen=True)
@@ -124,22 +171,6 @@ class CapabilityContract:
         return bool(self.critical_checks or self.acceptance_metrics or self.semantic_invariants or self.positive_controls or self.negative_controls)
 
 
-def validate_evidence(evidence, *, consumer, required_scope=None, required_context=None,
-                      required_metadata=(), required_context_hash=None):
-    """An allow-list is restrictive when present; an explicit deny always wins."""
-    if consumer in evidence.forbidden_for or (evidence.usable_for and consumer not in evidence.usable_for):
-        return 'PORT_EVIDENCE_SCOPE_REJECT'
-    if any(not getattr(evidence, key, None) for key in required_metadata):
-        return 'PORT_EVIDENCE_SCOPE_REJECT'
-    if any(evidence.scope.get(k) != v for k, v in (required_scope or {}).items()):
-        return 'PORT_EVIDENCE_SCOPE_REJECT'
-    if required_context_hash is not None and evidence.context.get('artifact_hash') != required_context_hash:
-        return 'CONTEXT_BINDING_REJECT'
-    if any(evidence.context.get(k) != v for k, v in (required_context or {}).items()):
-        return 'CONTEXT_BINDING_REJECT'
-    return 'VALID'
-
-
 @dataclass(frozen=True)
 class Observation:
     actual: float | bool
@@ -177,7 +208,7 @@ def evaluate_capability(contract, observations, *, project_id, object_versions,
 
     def boolean(key, stage, expected=True):
         value, status = read(key, stage)
-        return status if status != 'PASS' else ('PASS' if value is expected else 'FAIL')
+        return status if status != 'PASS' else AcceptanceMetric(key, '==', expected, stage).compare(value)
 
     def combine(values):
         if not values:
@@ -239,8 +270,21 @@ class GoalGap:
             raise ValueError('non-finite gap')
 
     @property
+    def measurement_status(self):
+        if self.current is None:
+            return 'UNKNOWN'
+        return ('RESOLVED' if AcceptanceMetric(self.metric_id, self.comparison, self.target).compare(self.current) == 'PASS'
+                else 'MEASURED')
+
+    @property
+    def requires_diagnosis(self):
+        return self.status == 'OPEN' and self.root_impact > 0 and self.measurement_status == 'UNKNOWN'
+
+    @property
     def priority(self):
-        if self.status != 'OPEN' or self.current is None:
+        if self.current is None:
+            return None  # Unknown magnitude is neither zero nor a fabricated score.
+        if self.status != 'OPEN':
             return 0.0
         delta = (self.target - self.current if self.comparison == '>=' else
                  self.current - self.target if self.comparison == '<=' else abs(self.target - self.current))
@@ -250,6 +294,9 @@ class GoalGap:
 def admit_capability(proposal, contracts, gaps, *, budget_allowed, evidence_inputs=()):
     """Structured policy used by the existing host Proposal Admission."""
     target = proposal.get('target_capability_id') or proposal.get('satisfies_capability')
+    if (proposal.get('target_capability_id') and proposal.get('satisfies_capability')
+            and proposal['target_capability_id'] != proposal['satisfies_capability']):
+        return 'REJECT_CAPABILITY_BINDING_MISMATCH'
     if not target or target not in contracts:
         return 'REJECT_UNKNOWN_CAPABILITY_CONTRACT'
     c = contracts[target]
@@ -265,12 +312,18 @@ def admit_capability(proposal, contracts, gaps, *, budget_allowed, evidence_inpu
     if not strategies:
         return 'REJECT_UNDECLARED_STRATEGY'
     gap = gaps.get(proposal.get('target_gap_id'))
+    if gap is not None and c.parent_goal and c.parent_goal != gap.goal_id:
+        return 'REJECT_GOAL_BINDING_MISMATCH'
     linked = gap is not None and gap.status == 'OPEN' and target in gap.capability_ids
     exploration = proposal.get('exploration_reason', '').strip()
     bounded = proposal.get('exploration_budget')
     if not linked and not (not proposal.get('target_gap_id') and exploration and
                            type(bounded) in (int, float) and math.isfinite(bounded) and bounded > 0
-                           and proposal.get('exploration_measure')):
+                           and isinstance(proposal.get('exploration_measure'), str)
+                           and proposal.get('exploration_measure') in {
+                               m.metric_id for m in c.acceptance_metrics} | set(c.semantic_invariants)
+                               | set(c.positive_controls) | set(c.negative_controls)
+                               | {check.check_id for check in c.critical_checks}):
         return 'REJECT_NO_GOAL_LINK'
     if not budget_allowed:
         return 'BUDGET_BLOCKED'
