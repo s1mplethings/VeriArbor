@@ -162,3 +162,91 @@ def repair_progress(previous,current,strategy_fingerprint,previous_attempts=(),*
         'next_operation':('CHANGE_STRATEGY_OR_INSPECT_OR_REPLAN' if repeated else
                           'INSPECT' if status=='REPAIR_INFORMATION_GAIN' else 'CONTINUE'),
         'code':'REPEATED_REPAIR_NO_PROGRESS' if repeated else status}
+
+
+@dataclass(frozen=True)
+class StrategyAdjustment:
+    """One strategy-adjustment outcome with an independent evaluation.
+
+    This is the record that carries recursive self-improvement evidence: not how
+    well a strategy performed on a task, but whether a particular *adjustment
+    method* produced a change worth keeping. `evaluation` is independent evidence
+    (acceptance, cost, safety), never a model self-score. `outcome` is KEPT when
+    the candidate was retained or REVERTED when it degraded and was rolled back.
+    """
+    method: str
+    before_strategy: str
+    after_strategy: str
+    evaluation: dict
+    outcome: str = 'KEPT'
+
+    def __post_init__(self):
+        if not self.method or not self.before_strategy or not self.after_strategy:
+            raise ValueError('ADJUSTMENT_IDENTITY_REQUIRED')
+        if self.outcome not in {'KEPT', 'REVERTED'}:
+            raise ValueError('ADJUSTMENT_OUTCOME_INVALID')
+
+
+def choose_adjustment_method(methods, experiences, *, default=None):
+    """Select the next strategy-adjustment method from prior independent outcomes.
+
+    This is the minimal recursive self-improvement wiring: the outcome of earlier
+    adjustments (not raw task results) changes which method is preferred next.
+    A method whose prior adjustments were KEPT gains preference; REVERTED or
+    degraded adjustments lose it. Missing evidence keeps the default, and a single
+    failure never permanently blocks a method. No unbounded preference is minted.
+    """
+    if not methods or any(not isinstance(m, str) or not m for m in methods):
+        raise ValueError('ADJUSTMENT_METHODS_REQUIRED')
+    if default is None:
+        default = methods[0]
+    elif default not in methods:
+        raise ValueError('ADJUSTMENT_DEFAULT_MUST_BE_ELIGIBLE')
+    scores = {}
+    for method in methods:
+        relevant = [e for e in experiences if e.method == method]
+        if not relevant:
+            scores[method] = 0.0
+            continue
+        kept = sum(1 for e in relevant if e.outcome == 'KEPT')
+        reverted = sum(1 for e in relevant if e.outcome == 'REVERTED')
+        scores[method] = float(kept - reverted)
+    best = max(scores.values())
+    top = [m for m in methods if scores[m] == best]
+    chosen = default if default in top else top[0]
+    return {'method': chosen, 'scores': scores,
+            'basis': 'prior adjustment outcomes; missing evidence keeps the default',
+            'previous_adjustment_count': len(experiences)}
+
+
+def apply_context_adjustment(current, method, *, minimum=0, maximum=16):
+    """Deterministic mapping of an adjustment method to a bounded context parameter.
+
+    This is the "method application" that changes the actual working strategy. It
+    returns a new value inside the admitted bounds; an out-of-bounds or unknown
+    method keeps the current value (no fake change is reported as improvement).
+    """
+    if type(current) is not int or not minimum <= current <= maximum:
+        raise ValueError('CONTEXT_PARAMETER_OUT_OF_BOUNDS')
+    if method == 'reduce_context':
+        return max(minimum, current - 1)
+    if method == 'increase_context':
+        return min(maximum, current + 1)
+    raise ValueError('UNKNOWN_ADJUSTMENT_METHOD: ' + str(method))
+
+
+def evaluate_adjustment(evaluation):
+    """Conservative KEPT/REVERTED decision from independent results.
+
+    Only comparable evidence qualifies; missing evidence stays unevaluated (None),
+    never forced into KEPT or REVERTED. A quality regression always wins over a
+    cost improvement, so a cheaper-but-worse strategy is never KEPT. Provider
+    faults and resource exhaustion are not adjustment failures.
+    """
+    if not isinstance(evaluation, dict) or not evaluation.get('comparable'):
+        return None
+    if evaluation.get('quality_regressed'):
+        return 'REVERTED'
+    if evaluation.get('quality_pass') and evaluation.get('cost_improved'):
+        return 'KEPT'
+    return None

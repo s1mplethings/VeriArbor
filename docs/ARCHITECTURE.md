@@ -28,6 +28,44 @@ field definitions here. The dated 2026-11-20 first routing section's statements
 that positive attribution is unimplemented and advanced models unverified were
 superseded by the following live-experience section, within its stated scope.
 
+## 产品边界与当前架构总览（2026-11-25）
+
+产品定义、Non-goals、职责所有权与边界判断三问的唯一权威在
+[项目使命](../docs/PROJECT_OVERVIEW_ZH.md#产品边界冻结2026-11-25)。本节只记录架构层的
+职责落点；实现方式可变，本总览随用户确认更新。
+
+### 当前正式组件
+
+| 组件 | 职责 | 实现状态 |
+|---|---|---|
+| 阳光树（目标） | 用户目标、实际目标缺口、必要要求、独立验收及目标间关系；不规定 Agent 每一步 | 已实现（`GoalAcceptance` / Requirements / Checker） |
+| 能力树（Block/Port） | 能力积累、组合、复用、替换及真实依赖；Block 是可替换能力单元，不是一次模型调用 | 已实现（`CapabilityTree` / `Block` / `Port` / `impact`） |
+| 蛀虫（学习） | 观察真实结果、错误归因、提取适用经验及长期反馈；不是每步之后的第二 Planner | 已实现（`learning.py` / `context_adaptation.py` / `finish_reason`） |
+| 执行地基 | 真实权限、资源、执行效果、状态、证据、独立验收及合法恢复 | 已实现（`ExecutionAuthority` / `DAGRunner` / `FileRunStore` / 预算账本） |
+| Agent Runtime | 实际工作：理解任务、内部计划、读写文件、执行程序与测试、观察结果、根据错误修复、调整方法、使用 Skill/MCP/子 Agent、持续到完成或真实阻塞 | 采用成熟 Runtime 或已有简单执行器；本仓库不含生产执行器 |
+
+### 关键边界
+
+- **普通内部动作不重调 Planner**：Worker 在同一 `execute()` 的 bounded 多轮循环内完成
+  读取/补丁/写入/本地测试/协议封套修复，不要求每次修改重过 Planner / TreeEdit / 全局
+  Admission / 策略选择 / 上级模型确认。
+- **能力树不强制记录普通工具动作**：读取一个文件、改一行、跑一次测试、调一次 MCP 不是
+  能力节点；能力树只描述有真实复用、契约与独立验收意义的能力。
+- **Skill / MCP / 工具是 Agent 工作能力的一部分**：VeriArbor 不自行实现 Skill / MCP /
+  工具选择 / 子 Agent 调度 / 教程生成系统；是否使用由 Agent 自主判断，实际效果仍受原硬边界。
+- **确定性机械信息由程序计算**：hash、路径身份、Receipt、账本数据不要求模型编造。
+
+### 实现 vs 目标 vs 待验证
+
+- **已实现**：上述组件的主路径（目标→能力→执行→证据→学习），以及注意力
+  （`ContextPacker.select` + `prepare_context` 真实接线）、最小 RSI（`choose_adjustment_method`
+  → `apply_context_adjustment` → `evaluate_adjustment` 持久化闭环）。
+- **目标架构**：完整生产驱动选模、跨项目经验迁移的统计收益，仍是研究与集成方向。
+- **待验证**：真实 Provider 授权下的业务交付（G9）仍未完成；离线测试不代表真实模型自主性。
+
+下方各日期小节是历史记录与决策，描述其当时范围；后文证据不追溯使早期源码合格。当前
+生效的职责以本总览与产品边界为准，日期小节中的旧实现规定不自动成为当前永久要求。
+
 ## 阳光目标、共享实现与执行地基（2026-11-19）
 
 上方 Requirements/GoalAcceptance 负责用户结果、细化、优先关系和独立判断条件。
@@ -407,3 +445,69 @@ RecordedCompletionClient 从原生产收据、精确产物内容、当前 checke
 同一已发送 Schema 下，收到明确反馈后仍重复相同非法编辑，才形成语义失败；遗漏约束的历史 Compiler 错误不倒扣模型分。Session 的两个无进展检查都委托同一路由升级资格判断，真正派发仍走原预算、Permit 和 Gateway。离线 Session 已验证实际 model_id 更换及独立观察；本轮没有自然发生的真实升级。
 现有 submit_proposal 可执行已注册、仅 filesystem.read 且无依赖的效果核对节点；它仍经过原 Compiler/Admission/Permit/DAGRunner。不能借此修改目标、扩大效果、释放 UNKNOWN 或重放未知调用。revise-sources 保留逐产物核验的成功提交，拒绝无依据继承旧业务 PASS。
 本轮真实 ACFV campaign 已执行，但缺 creator memory 且失败期间共享数据库变化，后续旧输入复用被正确阻断。Persona 未交付；SCC 派发被共享输入预留阻断。详见 D:/VeriArbor/reports/live-experience-20261120-125432/REPORT.md；这些限定证据不替代完整架构资格或产品验收。
+
+
+## 骨架自适应三原则（2026-11-24）
+
+本节把三类设计原则登记进骨架，不新增平行系统、管理器、调度器或第二套反馈。
+职责归属与调整方案见 `reports/adaptive-skeleton-20261124/DECISION.md`。
+
+### 局部检错、前馈、反馈与有界自修复
+一个 Worker 在合法局部目标内自行发现错误、接收反馈、调整下一轮方法并继续，而不是
+每次小错误都重调项目 Planner。归属现有：确定性检错（`normalization` / `gateway_client`
+schema / `finish_reason.failure_origin`）、错误触发式前馈与局部反馈（`protocol/exchange.py`
+的多轮 schema/admission/semantic-patch 修正）、`executors/llm.py::repair_worker_envelope`
+（只修协议封套、保留业务动作）、`repair.py`/`repair_compiler.py`（修复契约与范围扩大）。
+检错优先确定性程序；不因判断单个字段是否合法再买一次反思调用。正确成果（已提交效果、
+候选、独立验证结果、当前证据）不因一次局部错误被无条件废弃。局部循环结束依据真实状态
+（目标已满足 / 独立观察改善 / 有新合法方法 / 需扩大范围 / 资源不足 / 前提未变），
+不得只用固定失败次数决定所有任务，但必须保持授权内有界。
+
+### 动态注意力（在 Harness 层，非模型内部）
+
+现有决策点提供根目标、当前验收和缺口、方法与资源边界。精简重复方法配置时，
+保留当前目标与执行器身份，每个公开的详情引用均由同一 resolver 读取原配置。
+执行结果成功只证明该次执行，方法适用范围与证据缺口仍由目标当前状态和可复核
+证据决定。Agent 用已有工具准备验证资源，通过既有配置、Port、收据或反馈引用
+关联实际消费者。适用结果随原有依赖或经验恢复。
+注意力是 VeriArbor 按实际任务选择与组织信息的机制，落在 `protocol/adaptive_context.py`：
+`ContextPacker.select()` 以确定性相关性排序（goal/error/dependency/experience 信号映射为
+acceptance_links / contract_links / target_match / failure_relevance / recency / uniqueness /
+duplication 权重）配合 tier A 硬保留，`AdaptiveContextEnvelope` 提供有源软预算，
+`ContextReferenceResolver` 提供哈希绑定的分页取回。硬信息（当前必要用户目标、实际权限、
+机器协议、正式接口、必要安全约束、真实资源条件、动作必需依赖）永不以低权重淘汰
+（`ContextReferenceResolver.REQUIRED_FIELDS` + tier A）。注意力证据写入原请求/ContextPacker
+记录与 RunStore，不新增注意力数据库。本轮使 `select()` 从"已定义未消费"变为真实接线。
+
+### 项目自适应与递归自我改进（RSI）
+骨架不变量（用户目标权威、Requirement、Block/Port、DAG、权限、Permit、预算、UNKNOWN、
+Receipt、证据适用性、独立验收、正式历史）保持不变；可变的是工作策略与合法局部能力，
+由 `application/project_strategy.py`（`working_strategy` / `evolution_request`）、
+`agent/campaign.py`、`providers/routing.py`（证据边界选模与连续失败升级）与
+`veriarbor/learning.py` 表达，不按项目名硬编码。策略改进须有真实评价依据、明确作用范围、
+可追溯版本与回退能力。普通局部任务改进（§9.1）与项目策略改进（§9.2）已由现有局部反馈
+与策略机制承担；"改进机制自身"的递归闭环（前一轮策略调整评价进一步改变后续调整依据，
+§9.3）尚未接线，标记 `NOT_IMPLEMENTED`，不新增空壳。经验、普通重试或一次策略修改不得
+宣称为已实现 RSI。
+
+### 2026-11-25 Agent 自主执行与减法收敛（本轮）
+
+选定正式 Agent 执行方式为**收敛现有 Worker（`cgkn/executors/llm.py::LLMExecutor`）为唯一
+简单自主工具循环**，不把 OpenCode 嵌入为业务 Runtime（OpenCode 无法满足 §5.2 条件 2/3/7：
+模型调用与效果不能纳入 VeriArbor 唯一预算/Gateway/ExecutionAuthority 权威）。OpenCode
+仅作为工程维护者。普通内部动作（读合法文件、改 Block 内部实现、跑合法测试、修普通实现
+错误）由 Worker 在同一 `execute()` 的 bounded 多轮循环内自主完成，不重调 Planner；VeriArbor
+仅在目标/能力/Port/依赖/资源/效果/提交/独立验收/长期经验的真实边界介入。不新增 Runtime
+Adapter、RSIManager、注意力/修复/策略管理器或平行执行体系。
+
+本轮修正一个版本恢复缺口：上一轮 G9 真实续行为恢复冻结 Core 而把 `src/veriarbor/learning.py`
+回退到冻结基线（移出 §9.3 递归 RSI 的 Core 四函数/数据类），导致 Host `context_adaptation.py`
+在正式 Core 上 ImportError。本轮按快照恢复 `StrategyAdjustment`/`choose_adjustment_method`/
+`apply_context_adjustment`/`evaluate_adjustment`，使 §9.3 的递归闭环在权威 Core 重新生效
+（`choose_adjustment_method` 前次调整结果→下次方法；`apply_context_adjustment` 方法→有界参数；
+`evaluate_adjustment` 独立结果→KEPT/REVERTED）。上文 §9.3 "尚未接线"的旧表述被本轮替代。
+正常成功任务不触发 RSI；确定性纯函数，无反思调用。
+
+职责表、准入逐条核对、A–H 与九步验收、G0–G9 目标板见
+`reports/agent-runtime-convergence-20261125/DECISION.md` 与 `REPORT.md`。
+复验：RSI 6/6、注意力 235/235、隔离 14/14、A–H 子集 19/19、六文件 325/325 通过。

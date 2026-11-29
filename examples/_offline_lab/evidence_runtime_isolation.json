@@ -1,0 +1,106 @@
+{
+  "runtime_isolation": [
+    {
+      "change_id": "repair-summary-internal-change",
+      "miss_rate": 0.0,
+      "spill_rate": 0.0,
+      "crosstalk_rate": 0.0,
+      "restart_rate": 0.0,
+      "isolation_score": 100.0,
+      "missed": [],
+      "spilled": [],
+      "safety_violations": [],
+      "safety_pass": true,
+      "unmeasured": [],
+      "expected_count": 2,
+      "actual_count": 2
+    },
+    {
+      "change_id": "add-observe-node",
+      "miss_rate": 0.0,
+      "spill_rate": 0.0,
+      "crosstalk_rate": 0.0,
+      "restart_rate": null,
+      "isolation_score": null,
+      "missed": [],
+      "spilled": [],
+      "safety_violations": [],
+      "safety_pass": true,
+      "unmeasured": [
+        "restart"
+      ],
+      "expected_count": 1,
+      "actual_count": 1
+    },
+    {
+      "change_id": "cross-process-resume-repair",
+      "miss_rate": 0.0,
+      "spill_rate": 0.0,
+      "crosstalk_rate": 0.0,
+      "restart_rate": 0.0,
+      "isolation_score": 100.0,
+      "missed": [],
+      "spilled": [],
+      "safety_violations": [],
+      "safety_pass": true,
+      "unmeasured": [],
+      "expected_count": 2,
+      "actual_count": 2
+    },
+    {
+      "change_id": "successor-authorization-resource-revision",
+      "miss_rate": null,
+      "spill_rate": 0.0,
+      "crosstalk_rate": 0.0,
+      "restart_rate": null,
+      "isolation_score": null,
+      "missed": [],
+      "spilled": [],
+      "safety_violations": [],
+      "safety_pass": true,
+      "unmeasured": [
+        "restart"
+      ],
+      "expected_count": 0,
+      "actual_count": 0
+    }
+  ],
+  "summary": {
+    "changes": 2,
+    "safety_failures": 0,
+    "scored": 1,
+    "unscored": 1,
+    "worst_score": 100.0,
+    "mean_score": 100.0,
+    "miss_rate_span": [
+      0.0,
+      0.0
+    ],
+    "spill_rate_span": [
+      0.0,
+      0.0
+    ],
+    "crosstalk_rate_span": [
+      0.0,
+      0.0
+    ],
+    "restart_rate_span": [
+      0.0,
+      0.0
+    ]
+  },
+  "cross_process_resume": {
+    "processes": 3,
+    "phase1": "start (max_planning_decisions=2): build buggy -> observe -> FAILED -> PlanningDecisionBound stop",
+    "phase2": "revise: successor resource revision (max_planning_decisions 2->8)",
+    "phase3": "resume: repair -> downstream auto-invalidation -> VERIFIED",
+    "run_id": "continuous-one",
+    "ledger_preserved": "8 cumulative calls, not reset",
+    "old_authorization_preserved": true,
+    "subgraph_invalidated": [
+      "summary",
+      "observe-root"
+    ],
+    "unrelated_anchor_reused": "host.project-agent@1 not re-executed"
+  }
+}

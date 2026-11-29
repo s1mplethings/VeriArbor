@@ -1,25 +1,57 @@
 # VeriArbor development entry
 
-Read [project purpose](docs/PROJECT_OVERVIEW_ZH.md) and the relevant section of
-[architecture](docs/ARCHITECTURE.md) before changing product behavior. Veri is
-an independent, goal-driven project capability system; no central Forest,
-fixed virtual team, mandatory phase pipeline or second planner/runtime.
+VeriArbor is a **harness that strengthens an existing Agent's long-term working
+ability** — adaptive, growable and verifiable — not a general Agent, a new coding
+Agent, or a control framework. The core value is: under bounded resources, through
+goal management, capability accumulation, contract isolation, result reuse,
+independent acceptance and long-term learning, an Agent keeps producing verifiable
+correct results. The product definition, non-goals, responsibility ownership and
+boundary judgment method live once in
+[the project mission](docs/PROJECT_OVERVIEW_ZH.md#产品边界冻结2026-11-25). Read it
+before changing product behavior.
 
 Read only what the task needs:
+
 - Core protocol or authority: [frozen governance](docs/CORE_GOVERNANCE_V1.md).
 - Capability proposal, quality or reuse: [contracts and skills](docs/CAPABILITY_GATES_AND_SKILLS.md).
-- Host context, documents or handoff: the document/context section of ARCHITECTURE.md,
-  then actual callers in the Host workspace. Core contains no production executor.
+- Current architecture and responsibility owners: [architecture](docs/ARCHITECTURE.md).
+- Agent / Runtime / VeriArbor boundary: Host `docs/PROJECT_AGENT_BOUNDARY.md`.
+- Current completion goals and stop conditions: [completion board](docs/COMPLETION_BOARD.md).
 - A specific regression: its current test and relevant report. Reports are historical
   evidence, not a new authority; do not load every report into each task.
-- Dual-tree rules and synthetic validation: ARCHITECTURE.md and
-  examples/practice_summary/PROJECT.md. Story text lives once; growth JSON only
-  references Requirements and shared policy. Runtime evidence stays in FileRunStore.
+
+## Product boundary rules (highest priority)
+
+1. **What an Agent can do by itself, an Agent does by itself.** Ordinary work an
+   Agent can do inside its legal scope with an existing Runtime, Skill, MCP or tool
+   is not taken over, re-implemented, or step-prescribed by VeriArbor.
+2. **An occasional Agent failure does not expand VeriArbor's responsibility.** First
+   check tools, clear goals, real error visibility, action freedom, existing Runtime
+   capability, applicable Skills/MCP and whether current VeriArbor mechanisms impose
+   needless limits. Only real evidence that a problem is VeriArbor's core duty or a
+   necessary reliability boundary justifies a harness change. Never turn "Agent failed
+   at X" into "VeriArbor builds a mechanism to do X".
+3. **In-place change is not unlimited module expansion.** Even inside an existing
+   module, first ask whether the function belongs to VeriArbor at all; only then ask
+   where it lives. Adding code-debug control inside a Planner, taking over all reads
+   inside a ContextPacker, or forcing per-tool-call strategy evaluation inside a
+   learning module is still out of scope regardless of placement.
+4. **Safety and independent acceptance are never delegated ordinary work.** An Agent
+   may run tests but cannot grant formal acceptance; may request resources but cannot
+   raise budget; may use MCP but not gain unauthorized external effects; may change
+   internal implementation but not break a formal public contract without
+   coordination. These hard bounds stay with the deterministic authorities.
+
+Use the three-question judgment before adding or extending any responsibility:
+(a) can an Agent do it in scope → default to Agent; (b) is there a mature Runtime /
+Skill / MCP / tool → reuse it; (c) only if neither, is it VeriArbor core value or a
+necessary reliability boundary → minimal implementation in the existing owner.
 
 Current local source, dirty changes and authenticated execution evidence take
 precedence over a public commit or an old completion summary. Preserve existing
 work. Verify what is wired before claiming behavior. Distinguish Core policy,
-Host integration, offline fixtures and real Provider capability.
+Host integration, offline fixtures and real Provider capability. Markdown is
+explanatory; contracts and receipt-qualified state remain authoritative.
 
 For substantive VeriArbor/Host maintenance, first record the change objective,
 reason, owning design document, affected interfaces/invariants, retained or
@@ -28,12 +60,9 @@ Then change code and verify conformance on its recorded source identity. See
 ARCHITECTURE.md, "Development document authority". This rule does not impose
 VeriArbor's engineering workflow on generated/customer projects.
 
-Internal algorithms may change within admitted goals, interfaces and effects.
-For a design replacement, retain requirements and record the replaced decision,
-reason, affected contracts and required checks in existing decisions/reports.
+Do not add a framework layer to solve a local bug. Do not add a BoundaryManager,
+ScopeManager, ResponsibilityClassifier or a per-change boundary approval system.
 Goal, permission or checker changes require the existing authorization path.
-Do not add a framework layer to solve a local bug. Markdown is explanatory;
-contracts and receipt-qualified state remain authoritative.
 
 ## Boundary maintenance
 

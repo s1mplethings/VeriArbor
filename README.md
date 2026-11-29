@@ -1,34 +1,36 @@
 # VeriArbor
 
-**Growing reusable capabilities around real project goals.**
+**A harness that strengthens an existing Agent's long-term working ability.**
 
-[中文完整项目简介](docs/PROJECT_OVERVIEW_ZH.md) ·
+[产品边界与项目简介](docs/PROJECT_OVERVIEW_ZH.md) ·
 [Architecture](docs/ARCHITECTURE.md) ·
 [Experimental API](docs/PUBLIC_API.md)
 
-VeriArbor is a research project exploring an agent system that develops
-capabilities as a project evolves. Its goal is to identify missing capabilities,
-construct and compose executable components, assign work to suitable models and
-tools across providers, and use actual acceptance results to guide repair,
-reuse, and future decisions.
+VeriArbor is a **harness** — adaptive, growable and verifiable — not a general
+Agent, a new coding Agent, or a control framework. Under bounded resources it
+lets an Agent keep producing verifiable correct results through goal management,
+capability accumulation, contract isolation, result reuse, independent
+acceptance and long-term learning.
 
-VeriArbor 探索让系统能力随真实项目持续生长：围绕目标构筑、组合、替换和复用能力，
-为不同工作选择合适且完整成本合理的模型与工具，并用实际验收约束执行方向。
+与普通 Agent 的区别：VeriArbor 不代替 Agent 决定每一步如何工作，而是在必要可靠性
+边界内增强 Agent 的长期工作能力 —— 维护用户目标、能力契约、成果身份、独立验收与
+长期经验，把读取、编辑、执行、测试、调试、方法选择等普通工作留给 Agent 及成熟
+Runtime / Skill / MCP / 工具。
 
-**Research Preview / Alpha.** The current public package is the pure Python
-policy foundation for this direction: certified Block substitution, explicit
-Port/Effect contracts, local verification policy, and deterministic verification
-deduplication. It is not the complete autonomous project runtime. Full capability
-growth and production-driven model selection remain research and integration
-goals, not demonstrated end-to-end benefits of this release.
+**VeriArbor 明确不做什么**：通用代码编辑器、终端执行框架、文件操作系统、Agent Loop、
+代码调试系统、任务计划生成器、Skill / MCP / 工具 / 子 Agent 管理平台、上下文压缩系统、
+反思 Agent、模型输出修复框架、每次普通行动的策略评价、以及仅为展示架构能力的控制流程。
+完整产品定义、Non-goals、职责所有权与边界判断方法见
+[产品边界冻结](docs/PROJECT_OVERVIEW_ZH.md#产品边界冻结2026-11-25)。
 
-This preview also includes **Promotion Studio**, a standalone local GUI and
-Bluesky text adapter. It is not production-ready and is not a formally
-signed/trust-anchored delivery.
+The current public package is the pure Python policy foundation: certified Block
+substitution, explicit Port/Effect contracts, local verification policy and
+deterministic verification deduplication. It is not an executor; the Host owns
+planning, execution, durable state, provider calls, accounting and external
+effects. Full capability growth and production-driven model selection remain
+integration goals, not demonstrated end-to-end benefits of this release.
 
-- Download: <https://github.com/s1mplethings/VeriArbor/releases>
-- First-batch goals: [docs/FIRST_BATCH_PLATFORM_GOALS.md](docs/FIRST_BATCH_PLATFORM_GOALS.md)
-- Promotion Studio: [apps/promotion_studio/README.md](apps/promotion_studio/README.md)
+- 中文完整项目简介: [docs/PROJECT_OVERVIEW_ZH.md](docs/PROJECT_OVERVIEW_ZH.md)
 - Known failures: [docs/KNOWN_FAILURES.md](docs/KNOWN_FAILURES.md)
 
 ## Project direction
@@ -60,21 +62,17 @@ For the complete motivation, lifecycle, examples, current implementation boundar
 and research roadmap, read the
 [Chinese project overview](docs/PROJECT_OVERVIEW_ZH.md).
 
-## What is in this preview
+## What is in this repository
 
-- `src/veriarbor/` — the pure policy library, standard library only.
+- `src/veriarbor/` — the pure policy library, standard library only. It does not
+  execute or authenticate checks; the Host owns planning, execution, durable
+  state, provider calls, accounting and external effects. See
+  [Architecture](docs/ARCHITECTURE.md) and [Certified substitution](docs/SUBSTITUTION.md).
 - `tests/` — library unit, property, and integration tests.
-- `apps/promotion_studio/` — the current M12 application, standalone and
-  independent of the VeriArbor library and the private host repository.
-- `docs/` — architecture, API limits, platform goals, and known failures.
-
-The application does **not** import `veriarbor` and does not require the private
-host repository. It uses Python's standard library at runtime.
-
-The policy library does not execute or authenticate checks. The host remains
-responsible for planning, execution, durable state, provider calls, accounting,
-and external effects. See [Architecture](docs/ARCHITECTURE.md) and
-[Certified substitution](docs/SUBSTITUTION.md) for these boundaries.
+- `apps/promotion_studio/` — a standalone application, independent of the
+  VeriArbor library and the private host repository. It does not import
+  `veriarbor` and uses the standard library at runtime.
+- `docs/` — architecture, API limits, and known failures.
 
 ## Quick start: library
 
@@ -106,16 +104,14 @@ configuration, and safety defaults, see
 
 ## Status and boundaries
 
-- The current public VeriArbor package is a pure policy library. Host scheduling
-  remains **SHADOW_ONLY**; no production retest-reduction claim is made.
-- Promotion Studio inherits M12 and adds local scheduler reliability and a
-  Bluesky **offline-tested** text adapter. Bluesky live posting is not verified.
-- Reddit and YouTube are first-batch manual experiment plans, not implemented
-  automatic integrations.
-- P11 formal trust anchor and independent signing are not deployed. The
+- The current public VeriArbor package is the pure policy library; the Host
+  (`F:/CGKN-LeanLoop-V1-20261101`) owns execution, state, provider calls and
+  acceptance. The Host scheduling path makes no production retest-reduction claim.
+- Promotion Studio is an offline-tested standalone app; its Bluesky live posting
+  is not verified.
+- Formal trust anchor and independent signing are not deployed; the existing
   security hold remains in place.
-- Known M10 Analytics fixture failures are documented in
-  [docs/KNOWN_FAILURES.md](docs/KNOWN_FAILURES.md).
+- Known fixture failures are documented in [docs/KNOWN_FAILURES.md](docs/KNOWN_FAILURES.md).
 
 ## License
 
@@ -125,14 +121,12 @@ notice](apps/promotion_studio/LICENSE); no third-party runtime code or assets
 are bundled. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 
-## Current source integration (not yet validated)
+## Implementation boundary
 
 The current source adds governed execution contracts, capability gates, portable
 component packages and cross-project Skill requalification. Core remains the
 policy library; the Host owns execution, state, Provider calls and acceptance.
-The integration has not been tested in this source-only update. See the
-[code completion report](reports/runlens-refactor-20261112/REPORT.md),
-[capability and Skill contracts](docs/CAPABILITY_GATES_AND_SKILLS.md), and
+See [capability and Skill contracts](docs/CAPABILITY_GATES_AND_SKILLS.md) and
 [Core governance](docs/CORE_GOVERNANCE_V1.md). Historical release results do not
-qualify this newer source revision.
+qualify a newer source revision unless its current tests and receipts do.
 

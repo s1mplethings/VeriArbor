@@ -1,0 +1,5 @@
+{
+  "shared_rules": "veriarbor.growth@1",
+  "requirements_ref": "requirements",
+  "mutable_scope": ["memory_engine.py", "src", "tests", "PROJECT.md", "AGENTS.md", "README.md", "example.py", "example_usage.py"]
+}
