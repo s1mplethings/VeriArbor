@@ -1,0 +1,244 @@
+# 外部项目接入与使用
+
+[精简使用 Skill](../.agents/skills/veriarbor-usage/SKILL.md)适合在工作开始时加载。[AGENTS.md 接入段](templates/VERIARBOR_AGENTS.md)可复制到任意业务项目。产品职责以[项目使命](PROJECT_OVERVIEW_ZH.md#产品边界冻结2026-11-25)为准。Host 的 `docs/PROJECT_AGENT_BOUNDARY.md` 是执行接口责任说明。
+
+## 从目标接入
+
+定位配套的 Core 与 Host 源码。下面是 PowerShell 示例，可在项目目录运行。在其他 shell 中按其规则设置模块路径。另有既有项目适配器时使用其正式启动器。
+
+```powershell
+$Core = '<Core 仓库绝对路径>'
+$VaHost = '<Host 仓库绝对路径>'
+$Config = '<正式配置 JSON 绝对路径>'
+$env:PYTHONPATH = "$Core/src;$VaHost"
+$Entry = "$VaHost/scripts/run_goal_driven.py"
+python -X utf8 $Entry --help
+python -X utf8 $Entry preflight --local --config $Config
+python -X utf8 $Entry start --local --config $Config
+python -X utf8 $Entry status --agent-context --config $Config
+```
+
+正式配置绑定用户目标、可观察 requirements、授权范围和独立验收。已有 Run 使用原配置文件作为定位器，Host 选择正式提交版本。首次启动总是需要全新的 `run_root`。已有目录原位接入时，让独立方在批准配置的 `inputs_and_workspace` 加上 `"workspace_mode": "existing"`，再跑同样的本地预检和启动。目录里的业务文件会原位保留。若已有 `inputs` 目录，继续使用里面已有的项目文件时保持 `inputs_and_workspace.inputs: []`。需要导入由 Host 固定的只读副本时，保留一个尚未使用的工作区 `inputs` 路径。对于隔离试验或已确认的迁移，用新的工作区和 `seed_artifacts`，每项提供 `source`、`destination`、`sha256`。现有文件和种子均需独立验收后才可取得正式通过状态。
+
+Agent 可以起草配置和 Checker 候选。项目方确认业务要求、授权范围、持久项目位置和独立 Checker 的实现与哈希。下面是新目录的纯本地最小配置，路径和身份按项目替换。可直接运行的配置由[库存生产示例](../examples/stock_ports/README.md)生成。
+
+进入有后继执行 Run 的 Campaign 时，沿用正式起始配置查询 `status --agent-context`。
+输出用 `campaign_root_run_id` 表示配置所在 Run，用 `run_id` 表示当前执行 Run。
+继承的结果带有 `origin_run_id` 和原尝试引用。此查询的 `proposal_base` 为空时，
+以现有 Campaign 入口续行。可通过绑定哈希、角色和任务或要求的正式
+`context_documents` 投递反馈连接。接收方在下一次工作上下文读取同一观察的当前建议。
+[反馈连接格式](F:/CGKN-LeanLoop-V1-20261101/docs/PROJECT_AGENT_BOUNDARY.md)
+
+```json
+{
+  "project_id": "my-project",
+  "run_id": "first",
+  "run_root": "C:/work/my-project-run",
+  "root_goal": "Deliver a normalized inventory report",
+  "requirements": {
+    "R1": {"description": "The report contains valid normalized inventory rows", "must": true, "scope": ["report.csv"]}
+  },
+  "inputs_and_workspace": {
+    "workspace": "C:/work/my-project-product",
+    "inputs": []
+  },
+  "completion": {
+    "description": "Check the current report",
+    "checker_path": "C:/work/controls/checker.py",
+    "checker_sha256": "<64 hex characters>"
+  },
+  "resource_and_effect_limits": {
+    "authorization_reference": "<project owner's local scope reference>",
+    "max_seconds": 60,
+    "max_planning_decisions": 1,
+    "max_calls_per_leaf": 1
+  }
+}
+```
+
+工作区、Run 根目录和只读源输入分开。按配置 `inputs_and_workspace.inputs` 的 `{name,path,sha256}` 列表导入输入，工作区内的 `inputs/<name>` 是只读副本。用 `Get-FileHash -Algorithm SHA256 <path>` 读取身份。独立 Checker 通过 `--workspace` 取当前候选，向 stdout 返回 JSON，例如 `{"requirements":{"R1":true}}`。它由有权维护验收的项目方配置和锁定。需要真实 CLI 行为验收时，在 `completion.executions` 声明输入、输出与 argv 契约，再在提案中使用 `local.command@1`；现有 Host 记录子进程的真实观察，Checker 接收 `--executions-json`。普通实验使用 Agent 工具。
+
+### 真实命令和多案例验收
+
+当退出状态、命令参数或独立边界案例是业务要求时，独立方在配置的 `completion.executions` 登记案例。以下两项共同观察工作区的 `inspect.py` 和 `inventory.csv`。第二项用隔离的固定输入，并预期无效数量以退出码 2 拒绝。检查器同时判断 stdout、stderr、输出及行为契约。只声明预期退出状态不足以获得业务通过。
+
+```json
+[
+  {
+    "id": "normal", "interface_id": "inventory-cli", "contract_version": "1",
+    "requirement_refs": ["R1"], "input_path": "inventory.csv", "output_name": "report.txt",
+    "argv": ["{input}", "--output", "{output}"], "expected_exit_codes": [0]
+  },
+  {
+    "id": "invalid-quantity", "interface_id": "inventory-cli", "contract_version": "1",
+    "requirement_refs": ["R1"], "input_path": "inventory.csv", "output_name": "report.txt",
+    "argv": ["{input}", "--output", "{output}"], "expected_exit_codes": [2],
+    "input_content": "sku,quantity\nA,unknown\n"
+  }
+]
+```
+
+各案例以自己的节点、自己的 `capability_ref` 提交。节点配置例如 `{"executor_ref":"local.command@1","goal":"Observe invalid quantity rejection","invocation_id":"invalid-quantity","entrypoint":"inspect.py","read_paths":["inspect.py"],"requirement_refs":["R1"]}`。在真实观察安装后让对应 Checker 的 `depends_on` 列出全部案例。需要新增公共命令时可登记独立的 `interface_id`。同一 ID 归组的是可共同核验的公开调用和版本。不同正式叶契约若共用 `capability_ref`，可能得到 `existing local capability contract changed`。复用同一能力身份须维持其契约。固定案例若声明了主业务对象为读取输入，主输入改变仍可能触发复验。
+
+## 在工作中查询和使用状态
+
+用 `status --agent-context` 获得当前目标、要求、配置与树身份、已提交树及其执行器和依赖、节点状态、结果引用、Skill 索引、组件候选、独立验收和预算/窗口。空树的 `proposal_base` 仍绑定当前配置。若有正在运行的 Session，等其释放后重新获取提交基准。结果的 `ref.path` 相对配置中的 `<run_root>/store`，读取后可对照 `ref.sha256`。以当前状态和正式回执判断适用性，历史文件可用于追因。
+
+大型项目先用 `status --agent-context --compact` 恢复工作。紧凑视图保留验证后的结果引用、要求和提案基准。需要完整目标条件、节点契约或证据细节时去掉 `--compact`。纯本地入口接受显式的零 Provider 调用和 token 限额，以及空的 `allowed_egress`。
+
+| 需要作的决定 | 实际入口或消费者 |
+| --- | --- |
+| 需求是否覆盖、是否仍缺验收 | `current_acceptance` 的 `obligations` 与 `goals`，检查当前对象和依赖证据 |
+| 是否复用已有工作 | 树节点的 `depends_on`、`leaf_contract`、成果身份。DAG 在执行时再次校验依赖。组件可通过 `local.component@1` 调用，使用当前目录的候选身份和输入绑定 |
+| 失败如何影响后续 | `node_results.error`、`feedback`、原始 attempt 和 Checker 观察引用。确认适用失败后仅重试被影响的工作 |
+| 是否需要模型 | 本地提案走显式 `resume --proposal`；需要 API 时，使用有授权的 Gateway 与 Host 路由配置。旧运行预算和账号登录不授予本次 API 额度 |
+| 是否积累新能力 | 在真实重复需求和独立证据出现时，用正式 Capability/Port 或包积累；Skill 匹配依赖已配置任务、目标项目依赖及资格 |
+
+在同一 Run 中，编辑内部实现时保留对外 Port 语义。若输入身份、Port 或适用 Checker 变化，由原配置/提案入口显式登记，再检查影响的真实依赖。已绑定的静态读取身份变化可能需要新的正式能力或经授权修订。原失败尝试仍可查阅。
+
+## 提交与恢复
+
+读取新鲜状态，将 `proposal_base` 原样写入 packet 的 `base`。下面的 `proposal` 示范让登记的 Root Checker 检查当前本地交付。若项目要求先取得执行观察，先声明对应执行节点，并把它们列为 Checker 的 `depends_on`。每个节点单独声明 `requirement_refs`。
+
+```json
+{
+  "base": {"tree_version": 0, "tree_hash": null, "configuration_identity": "<copy from status>", "goal_plan_identity": "<copy from status>"},
+  "proposal": {
+    "summary": "Check the current inventory report",
+    "reason": "Local implementation and self-check are ready for independent observation",
+    "edits": [
+      {"operation": "add_node", "node_id": "check-report", "payload": {
+        "capability_ref": "project.observe-report@1", "parent_id": "", "depends_on": [],
+        "config": {"executor_ref": "goal.acceptance@1", "goal": "Observe current report", "acceptance_goal_id": "root", "requirement_refs": ["R1"]}
+      }}
+    ],
+    "decision_audit": {"requirement_refs": ["R1"], "expected_outcome": "Obtain independent evidence for the current report"}
+  }
+}
+```
+
+```powershell
+python -X utf8 $Entry resume --config $Config --proposal proposal.json --source 'User-authorized Project Agent'
+python -X utf8 $Entry status --agent-context --config $Config
+```
+
+提案成功写入只表明正式接收。查看 `current_acceptance` 和适用 Checker 回执判断是否达到目标。CLI 返回码 0 对应 `GOALS_VERIFIED` 或 `GOAL_PLAN_COMMITTED`。返回 2 时先读配置理由或编译前的 `error_type` 和 `error`。返回 3 时先读 `escalation_reason`、`failure`、`run_summary` 和当前要求。图编辑拒绝可从 `failure.error_type`、`failure.error`、`decision_number` 和同 Run 的 `events.jsonl` 核对。对于尝试失败，`failure.nodes` 提供状态、域、尝试和回执引用；业务 Checker 可以正常运行但给出 `FAILED`，此时读 `current_acceptance` 和 Checker 的观察。资源阻断和 UNKNOWN 以原预算账本和效果回执为准。先确认回执的适用性，再判断是否重试。用新基准提交局部修复，例如 `{"operation":"retry_node","node_id":"check-report","payload":{}}`。如果其他进程修改了配置、目标计划或树，旧 packet 会被拒绝。既有的 `ProjectSession.proposal_base(..., configuration_bound=True)` 和 `submit_proposal(..., base=..., source=...)` 提供相同的 Python 路径。直接调用者应选择当前配置及授权的运行装配。
+
+本地提案的 `proposal_outcome` 分开报告两项结果。先看 `execution.state` 与 `actual_executions`、`reused_nodes`、`failed_nodes`、`blocked_nodes` 判断本次工作。 `EXECUTED` 表示存在本次实际尝试，节点是否成功按列表和回执判断。 `NOT_EXECUTED` 也适用于只提交目标计划或只复用的情况。已知的过期基准、冻结配置或会话拒绝返回 `REJECTED`。再看 `project_acceptance.complete` 和 `obligations` 判断当前整个项目。入口拒绝时该验收快照可能为空，可从稳定入口重新读取。历史回执继续使用原字段。
+
+先用 `status --agent-context --compact` 导航当前目标、能力、适用反馈和回执身份。需要完整反馈的实现差异、完整目标和观察细节时，去掉 `--compact`。
+
+恢复已有项目时保留项目和 Run 标识、原 workspace、控制配置、Checker、账本与预算和原执行窗口。CLI 的普通 `resume` 会尝试使用有授权的 API 路径。无需模型的工作使用显式提案入口。发现在途或未知效果时查看保存的请求、账本和回执，经原对账机制确认后再重试。经授权的要求或源码变化走 `revise` / `extend` / `revise-sources`，保留原历史。
+
+### 批准配置变更与局部恢复
+
+独立方以现行**完整配置**为底稿。以下命令分别提交批准的扩展与修订，每次都用最新状态中的 `config_identity` 作为相应对象的 `parent_config_identity`，并填入真实的 `authority_reference`。收到 `REQUIREMENT_REVISION_RECORDED` 后检查 `phase` 和状态返回的配置身份。已有 Session 占用时可能先得到 `REGISTERED`，应等原会话应用。下面的[可执行示例](../examples/stock_ports/run_example.py)保存完整配置、实际提案及每一步的 JSON。
+
+```powershell
+python -X utf8 $Entry extend --config $ApprovedExtension
+python -X utf8 $Entry status --agent-context --config $Config
+python -X utf8 $Entry revise --config $ApprovedRevision
+python -X utf8 $Entry status --agent-context --config $Config
+```
+
+- `extend` 在 `requirements` 添加新项并设置 `requirement_extension`。有单独验收的新增要求时，从 `goal_plan.goals` 读取扩展目标 ID，Checker 的 `acceptance_goal_id` 绑定该 ID。
+- 未改变的历史读边界保留原承诺。新目标先按当前证据判断缺口，再把实际负责节点和消费者接入；历史回执照原范围追溯。既有必要要求的版本变化仍需核对实际影响，并由当前 Checker 取得适用证据。
+- `revise` 更新被批准的既有要求及其 `revision`，设置 `requirement_revision`。对工作区中可修订的业务对象，登记新 `source: {path, sha256}` 和匹配的 `context_documents`，在修订应用后发布预先保存的新字节。显式重试真正需要重做的起点。Host 从正式图重新计算该闭包内的消费者绑定。可复用的兄弟分支仍保留自己的当前回执。
+- 由 `inputs_and_workspace.inputs` 固定的只读来源属于原配置。普通 `revise` 不授予覆盖副本的权限。新的来源需通过单独授权的后继项目配置及输入清单登记，之后核对新旧成果的适用性。没有已验证的同 Run 直接替换接口。
+- `revise-sources --config FILE --revision PROOF` 是 Host 源码维保入口。证明须提供 `parent_config_identity`、`authority_reference`、`reason`、所有变动 Host 文件的绝对路径和 `changes` 内的 `before`／`after` 哈希。已有候选、验收与 UNKNOWN 受额外现行约束。业务脚本的编辑走正常 Runtime、业务对象及提案路径。
+
+### Agent 在授权内调整研究优先级
+
+项目方可授权 Agent 根据当前证据自行选择优先级。一次授权可覆盖该范围内的后续判断。使用 `status --agent-context` 确认当前 Run 和 `config_identity`，通过 Host 的 `current_goal_config(store, run_directory)` 读取同一身份的已提交完整配置。项目入口文件可用于查询当前 Head，其内容可能落后于已经应用的修订。
+
+在配置副本中只修改已授权的 `objective_weights` 或 `goal_objective_weights`，在 `requirement_revision` 填入 `parent_config_identity`、`authority_reference` 与证据支持的 `reason`，再通过普通 `revise --config` 提交。若有用户锁定的权重，维持其有效范围。可沿用原比例，沿用时无需提交。未分类的 Requirement 沿用其既有优先级。已分类的子目标继承最近的覆盖或项目默认值。
+
+应用后重新读取目标差距、注意力和最新提案基准。核对必需要求、Checker、原回执与无关节点。即使某个优先级为零，该必需要求仍参与正式验收。顺手更新旧配置文件会失去明确的版本底稿，应保存本次修订文件及其应用结果。
+
+研究评价可先冻结新样本、标签和指标，用 TaskFeedback 保存适用范围、反例及后续判断。将新研究结果与旧 Checker 的结果一起保留。若要将研究评价纳入正式验收，使用独立授权及既有 Checker／Requirement 修订入口。
+
+只调整经验传播时，可在授权的 `revise --config` 候选中修改可选 `context_documents` 的 `feedback_link`。链接文件包含 `kind: "VeriArborTaskFeedbackLink"`、`run_id` 和 `identity`。配置条目绑定文件 `sha256`，用 `roles`、`task_refs` 和 `requirement_refs` 指定受众。Agent 可在状态的 `feedback.linked_task_feedback` 查找适用链接、摘要及回执引用。新建或重写工作区内的链接文件会改变覆盖整个工作区的观察对象，需要按现有规则复核受影响的观察。已登记链接可保持原文件，直接修订其指向的经验并从同一入口读取新版本。修订时保留主尝试的 `evidence_refs`，可在 `supporting_feedback` 引用同一项目谱系中其他观察及其回执哈希。可用关系是 `supports`、`limits`、`contradicts`、`supplements`。
+
+源字节变化且尚无适用回执时，`OBJECT_VERSION_MISMATCH` 会拒绝错误复用。先定位实际消费该字节的最早节点，确认是重生、重验还是需要业务批准的契约变更。独立验收与生产来源资格分别核对，可信的项目业务回执可能仍显示来源资格 `legacy_unverified_provenance`／`INSUFFICIENT_EVIDENCE`。
+
+### 在研究进行中交流阶段认识
+
+多分支确有及时共享证据的需要时，可按 [VeriArbor 使用 Skill](../.agents/skills/veriarbor-usage/SKILL.md#并行研究中的主动蛀虫) 委派原生子 Agent 担任主动蛀虫。以 Codex 为例，主 Agent 可用 `spawn_agent` 说明角色和范围，运行中通过 `send_message` 传递有来源的假设或反例，结束回合后用 `followup_task` 再委派。根据当前 Runtime 的实际状态和权限选择可用接口。普通研究和直接交流仍由研究 Agent 自主处理。
+
+有真正的尝试回执后，可用已有 `TaskFeedback.revise` 给同一身份追加建议版本。观察 `status --agent-context` 的 `feedback.linked_task_feedback` 或受管 Worker 的相应交接字段，核对 `advisory.revision`、精确引用和 `supporting_feedback`。`recommendation_excerpt` 提供已保存建议的前 256 字符，需要完整内容时打开该版本的精确引用。已读取者通过原生消息获知重要修订。读取可选经验失败时检查所选链接的诊断并继续处理其他证据。规则、版本和受众的修改沿上述既有路径执行。
+
+## 已有接口索引
+
+| 入口 | 用法 |
+| --- | --- |
+| `preflight` / `prepare` | `--config`，纯本地检查加 `--local` |
+| `start` / `resume` | API 路径使用正式 Gateway、额度和路由；`start --local` 只初始化；`resume --proposal FILE --source NAME` 编译本地提案 |
+| `status` / `report` / `stop` | `status --agent-context [--compact]` 返回当前交接。`report --output FILE` 导出常规状态。`stop` 请求协作停止 |
+| `observe` | 用既有独立观察授权和 `--observation-checker`；一般业务提交在提案中使用已登记的 `goal.acceptance@1` |
+| `revise` / `extend` / `revise-sources` | 用原配置版本、适用授权和 `--revision` 所需证明 |
+| `authorize-budget` | 用 `--authority-reference` 指向当前项目有效授权文件，经原账本登记 |
+| `export-component` / `import-component` | `--package` 指向匹配的 manifest 或包；导出还需 `--output` |
+| `register-skill` / `export-skill` / `import-skill` / `requalify-skill` | `--skill` 指向当前命令接受的 manifest、选择器或包；导出还需 `--output`。来源与目标项目资格分别核验 |
+
+内部 API Agent 从 GoalComposer 获得 `task_feedback.project_context` 和当前资源、结果、接口。Worker 获得 scoped `project_context`、当前 leaf 与可读输入。在现有协议允许时按引用取得详情，由 ContextPacker 保留必需语义、按需提供可选内容。取得 API 详情可能消耗当前授权内的调用。外部 Agent 读取本地 CLI 交接，不消耗 VeriArbor Provider 调用。
+
+## 从空树生长项目结构
+
+先读业务输入、用户会消费的产物和可能导致错误结论的样本。把观察到的交付条件写成 requirements 候选，注明模糊处、样本、独立证据。把当前选择的算法、依赖库和内部组织留在实现方案。比如，数据交付的验收可以比较独立计算的明细和边界样本；文档校验工具的验收更适合运行真实命令，检查可用引用、坏引用、误报和退出行为。两者的证据决定结构，可以采用一个实现，也可以按有独立消费者的接口拆开。
+
+Project Agent 可以起草配置、可检查的结果、输入清单、Checker 和反例。项目方或已授权的独立验收方确认目标、适用权限和实际注册的 Checker 字节。保留产品目录和验收实现的权限边界。已登记的 requirements 或 Checker 变化走现有的 `extend` / `revise`。提案中提出的细化不能取消已经确认的条件。
+
+阳光树细化使用查询结果的 `goal_plan`。复制全部现有 `phases` 与 `goals`，保留原目标对象，再增补真实的近目标。新项引用已有正式 `requirement_refs`、已注册的 `checker`、对应的 `checker_version` 和 `subject_refs`。现有文件条件通常用 `subject/<工作区相对路径>`，参考当前目标的格式。用 `parent_goal_id` 表示结果细化，阶段依赖只在结果确有先后条件时使用。提交包的 `proposal` 包含 `summary`、`reason`、`edits: []`、`goal_plan` 和适用的 `decision_audit`。请原样复制整个 `base`，其中也绑定计划身份。收到 `GOAL_PLAN_COMMITTED` 表示已登记细化，接下来用新基准提交执行编辑。之后可创建适用于该目标的 `goal.acceptance@1`，在配置中填 `acceptance_goal_id`。
+
+能力树按真实消费者组织。只有下游真的读取生产者结果，才把它写入 `depends_on` 并声明实际 Port 绑定。一个数据表既可由一个程序直接生成，也可在第二个产物实际消费标准化数据时，让标准化结果成为独立能力。代码里的循环、文件打开及单次调试一般留在 Block 内。选择已有方法时检查当前效果、输入与 Port 语义、兼容性和证据。探索一个新方法时先说明能解决哪个已观察缺口和如何比较结果。
+
+本地 Agent 可先用自己的工具实现普通业务代码。需要正式可调用的 Block 时，可以用 Core `veriarbor.component_package.pack` 将 `Block`、`Variant`、文件哈希、`Port` 和 `Contract.create(schema, semantic)` 包成候选，通过 `import-component` 注册。便携 Python 实现声明 `python-json-stdio@1`，从 stdin 读包含 `inputs` 的 JSON，向 stdout 返回以输出 Port 名称为键的 JSON。用 `local.component@1` 和 `package_identity` 提案，声明 `output_paths`。输出文件存放对应值的 JSON 序列化，字符串 Port 的输出同样带 JSON 字符串编码。消费者的 `bindings` 以其输入 Port 为键，每项含生产者 `node_id` 与 `port_id`。新能力使用 `project.<有意义的名称>@1`，同一身份沿用同一公开契约。包导入时仍需当前项目验证。运行时的 Port 及回执校验和产品独立 Checker 各自提供证据。
+
+[库存生产示例](../examples/stock_ports/README.md)演示目标计划包、候选 ComponentPackage、生产结果、既有 Port 绑定和独立验收。消费者同时声明实际的 `depends_on` 和具名 `bindings`，前者决定依赖与重试传播，后者决定哪一个值进入程序。生产者典型叶类型是 `IMPLEMENTATION`，独立业务 Checker 使用 `TEST`。核对节点 `node_results.ref`、`receipt_id`、实际输入输出及业务验收。导入返回 `NEEDS_REVALIDATION`，应在当前项目执行并验收再评估复用。
+
+Port 合约的根 `$schema` 可声明 `https://json-schema.org/draft/2020-12/schema`。此方言随合约进入哈希身份，组件可使用同一 Schema 文件定义。打包继续检查主机路径及非法引用。可移植的片段引用例如 `#/$defs/value`。从 `status --agent-context` 取得执行器接口和当前 `proposal_base`。提案只填公开参数，例如 `package_identity`、`inputs`、`bindings` 和 `output_paths`。叶契约、要求绑定和产物身份由 Host 生成。
+
+### 替换版本与分支边界
+
+Checker 版本变化可使旧验收不适用，即使生成文件和生产回执仍然适用。在 `current_acceptance` 查哪些观察需要重取，再以现行计划的目标 ID 提交验收。对授权输入换版，重试实际变化的生产起点，检查 `actual_executions` 与 `reused_nodes`，由 Host 处理已声明的下游闭包。
+
+**兼容重绑。** 先运行候选生产者。在项目方批准的 `component_compatibility_checks` 中登记兼容测试的相对路径、哈希和观察对象。使用 `local.python-test@1` 对两个已执行的生产者及声明对象独立观察。对既有 `local.component@1` 消费者，在同一提案中更新 `bindings`，引用成功的 `compatibility_node`，编辑相应的依赖，并显式 `retry_node`。Host 核对两侧生产者的输入及效果边界、每个实际变化的 Port、适用回执和测试对象。相关消费者用新输入执行，受影响的 Checker 重新观察，其他成果按既有资格复用。兼容观察只覆盖声明的条件和对象。单个样本输出相同不足以证明兼容。
+
+**限定局部测试的观察对象。** 对实际依赖明晰的 `local.python-test@1`，项目可在批准配置的 `completion.python_test_subjects` 按单个测试的相对路径登记 `workspace` 相对路径列表。其中列出测试实际使用的源码、数据和产物。测试文件本身自动计入。已有 `completion.checker_sources` 精确登记的外部文件可以通过 `checker_sources` 列表引用原键。提案仍用原来的 `pytest_args` 指定该测试。新节点和显式重试按这些对象核对执行与复用。该模式使用独立 pytest 配置，请使测试自己加载已声明依赖。其他测试沿用工作区观察。独立验收仍由正式 Checker 决定，已有根 Checker 节点显式重试时以当前目标的观察对象重新编译。
+
+**非兼容迁移。** 为新接口登记新版本及其实际消费者，或构建受验证的 Adapter，在批准范围内独立取得当前验收。已有回执保留当时的接口身份。现行在位重绑只支持固定消费者契约和直接兼容的输入，改变消费者实现、接口或效果需要单独的正式迁移。
+
+**退役与恢复。** 用单独的 `remove_node` 提案退役已执行并停稳的可选执行叶。确认已有正式要求和目标无需该叶，且不存在真实消费者、活跃 Permit 或未解决效果。用 `status --agent-context` 的 `archived_nodes` 查看历史节点和证据适用性。需要恢复时，在当前批准范围内用正常 `add_node` 再采用，由 Host 重新检查当前契约、绑定和效果并执行，旧回执仍可追溯。要合并能力，先完成逐个消费者的正式迁移，再退役实际达到这些条件的冗余叶。仍被兼容观察、必要目标或其他消费者引用的节点继续保留。[库存生命周期示例](../examples/stock_ports/README.md#结构生命周期)提供完整提案与回执。
+
+已治理的项目 Skill 是可复用策略与资格，和本使用 Skill 的文档不同。注册入口接收 `{manifest, receipt_ids}`，必须属于当前项目，并使用独立回执。导出选择 `{skill_id, version}`，导入是候选，`requalify-skill` 用 `{skill_id, version, receipt_ids}` 取得当前项目范围内的资格。模型选择只有在实际需要 Provider 并有授权时发生。通过正式配置的 `resource_and_effect_limits.models`、可用范围及现行项目策略决定路由，核对持久账本和实际请求。单次恢复或策略/Skill 数量增长不构成递归能力改善的证据。
+
+新需求明确后先查哪些既有对象仍满足原条件。新增消费者可以复用原生产者，修复应从真实失败涉及的最小影响范围开始。提案失败时按返回的拒绝原因重读当前状态。项目存在多个合法需求且提案不能唯一确定所属业务时，用 `decision_audit.requirement_refs` 和相关节点的 `config.requirement_refs` 明示选择。指定 `acceptance_goal_id` 或项目方登记的 `invocation_id` 后，Host 可从对应定义取得该节点的正式需求引用。API 请求中的 `$context_ref` 指向压缩正文，可从公开目标的 `requirement_refs` 直接取得业务标识。将适用的本地经验及失败引用带入下一次行动，长期自主策略调整仍需实际运行证明。
+
+## 项目当前版本与新本地 Run
+
+先以原已批准的配置运行 `status --agent-context`。已经采用项目入口时，该命令
+从同一 store 和项目身份查找当前结构，配置中的历史 Run 可继续作为查询地址。
+`project_revision_identity` 表示当前选择、配置、树、目标计划的共同身份。
+配置绑定的本地提案可沿此稳定入口提交，由 Host 选择当前 Head。仍须原样传入
+该 Head 的最新 `proposal_base`，过期提案和指定历史 Run 的其它写入会被拒绝。
+
+一次性采用用 `start --local --adopt-project --authority-reference <批准文件>`。
+对已完成切换验证的项目，用 `start --local --next-run <ID>
+--authority-reference <批准文件> --output <新配置文件>` 打开另一段本地执行。
+批准文件选择 `VeriArborProjectLocalRun`，含项目身份、来源 Run、目标 Run、最新
+`base` 和 `provider_calls: 0`。已有 Campaign 的首次采用用公开状态返回的
+`project_adoption_base`（如果有），并指名它的实际当前 Run。已暂停、未决 Permit
+或 UNKNOWN 需要先走原恢复，运行登记不会增加 Provider 权限。
+
+新 Run 从已有结构和回执开始。正常提交用 `resume --config <项目入口>
+--proposal <提案文件> --source <实际来源>`。实际改变的节点仍走原准入和 Checker。
+
+**Host 换版。** 查看 `status --agent-context` 的 `framework_source_binding`。
+在 Core 一致时，需要切换 Host 就在同一个后继批准文件中增加
+`source_changes`，值是原样复制的 `framework_source_binding.host_changes`。
+`source_run_id` 使用当前 Run，`base` 使用当前提案基准。沿用原
+`start --local --next-run` 命令。Host 核对精确差异、来源和 Checker 身份。
+已有独立溯源治理的项目继续使用原溯源修订路径。省略 `source_changes`
+时，后继仍沿用原冻结源码。换版后，原业务产物继续按 Port 合约和回执核验。
+原 Run 的观察保留。使用原 `goal.acceptance@1` 重试受版本影响的目标，让
+Checker 生成本次观察。通过 `current_acceptance` 核对当前适用性。

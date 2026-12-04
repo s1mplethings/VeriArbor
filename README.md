@@ -130,3 +130,8 @@ See [capability and Skill contracts](docs/CAPABILITY_GATES_AND_SKILLS.md) and
 [Core governance](docs/CORE_GOVERNANCE_V1.md). Historical release results do not
 qualify a newer source revision unless its current tests and receipts do.
 
+## Using VeriArbor in a project
+
+For an external Project Agent, start with the [usage Skill](.agents/skills/veriarbor-usage/SKILL.md),
+the [project integration guide](docs/VERIARBOR_USAGE_ZH.md), and the [AGENTS.md snippet](docs/templates/VERIARBOR_AGENTS.md).
+

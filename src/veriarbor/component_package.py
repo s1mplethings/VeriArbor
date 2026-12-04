@@ -8,6 +8,10 @@ from .block import Block
 from .model import stable_hash
 
 
+_PORT_SCHEMA_DIALECT = 'https://json-schema.org/draft/2020-12/schema'
+_SCHEMA_URI_FIELDS = {'$schema', '$id', '$ref', '$dynamicRef', '$recursiveRef'}
+
+
 def relative_name(name):
     p=PurePosixPath(name)
     if (not isinstance(name,str) or not p.parts or p.is_absolute() or
@@ -28,12 +32,29 @@ def pack(block, contents, *, entrypoint, dependencies, applicability, invocation
         raise ValueError('package must contain exactly the selected variant and its entrypoint')
     def public_metadata(value):
         if isinstance(value,dict):
-            for k,v in value.items():public_metadata(k);public_metadata(v)
+            for key, item in value.items():
+                if (key in _SCHEMA_URI_FIELDS and isinstance(item, str)
+                        and item.lower().startswith(('/', '\\', 'file:'))):
+                    raise ValueError('package metadata contains a host path')
+                public_metadata(key)
+                public_metadata(item)
         elif isinstance(value,(list,tuple)):
             for v in value:public_metadata(v)
         elif isinstance(value,str) and (re.search(r'[A-Za-z]:[\\/]',value) or value.startswith(('/home/','/Users/','/tmp/'))):
             raise ValueError('package metadata contains a host path')
-    public_metadata(block.as_dict());public_metadata(dependencies);public_metadata(applicability)
+    metadata = block.as_dict()
+    for direction in ('input_ports', 'output_ports'):
+        for port in metadata[direction]:
+            contract = port['contract']
+            schema = json.loads(contract['schema_json'])
+            # The local component validator uses Draft 2020-12. The exact
+            # dialect declaration is portable, while references still need scanning.
+            if schema.get('$schema') == _PORT_SCHEMA_DIALECT:
+                del schema['$schema']
+            contract['schema_json'] = schema
+    public_metadata(metadata)
+    public_metadata(dependencies)
+    public_metadata(applicability)
     if len(contents)>128 or sum(len(raw) for raw in contents.values())>8_000_000:
         raise ValueError('portable package exceeds content bounds')
     files={}

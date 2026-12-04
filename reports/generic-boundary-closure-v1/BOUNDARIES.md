@@ -1,5 +1,15 @@
 # Generic boundary audit — qualification remains open
 
+2026-12-01 project growth maintenance applies the user's current consolidation scope:
+
+| Changed boundary | Existing owner |
+| --- | --- |
+| `status --agent-context` campaign readback | Existing FileRunStore execution lineage, ExecutionAuthority and GoalAcceptance. A successor projection carries no prepared-proposal base. |
+| Scoped feedback documents | Existing ContextPacker SHA-256 and scope checks, TaskFeedback revision and exact receipt authentication. No Permit or DAG change. |
+| Portable composite and successor | Existing LeafContract, TreeEdit, PortableComponent, Phase/GoalAcceptance checks and per-Run Admission. |
+
+Evidence and scope are maintained in [the consolidation report](../core-architecture-consolidation/REPORT.md).
+
 2026-11-19 Persona-only maintenance (current user scope; not generic completion):
 
 | Existing entry | Delegation and evidence scope |
@@ -267,3 +277,39 @@ limited to reports/semantic-consistency-20261122, not the complete generic profi
 Existing entries only: build_session → original GoalComposer/ProjectSession; RecordedCompletionClient → routing projection/selection → original Gateway and budget reservation; resource revision → existing authorization validator; text_wire → original BoundApplication adapter. ACFV tool phase schema and runtime share its existing identity owner. No new runtime/store/ledger. Evidence: reports/goal-agent-routing-20261120-1204. Offline Session upgrade, denied pricing/authority and public Root recovery are qualified only by selected tests; real advanced-model continuation and full generic profile are NOT_VERIFIED.
 
 2026-11-20 bounded continuation: existing run_goal_driven.execution_deadline accepts an exact stage declaration for new runs, delegates the first-request clock to original provider_api_budget.stage_execution_window; no second clock or ledger. Selected window checks only in video-projects-live-20261120-152844; not full generic profile qualification.
+
+## External Project Agent entry and bootstrap (2026-11-29)
+
+| Existing entry or consumer | Delegation and evidence |
+| --- | --- |
+| `run_goal_driven.py preflight/start --local` | Existing config selector/validation, input and seed identity, FileRunStore, then goal-driven Session builder and existing acceptance authority. No Provider client. The first explicit prepared proposal enters through normal Session admission. |
+| `run_goal_driven.py status --agent-context` | Session lock, current config and accepted subject view, committed tree, RunState and verified result identities, existing TaskFeedback and Skill/portable candidate catalogs. Pure handoff output; no new state authority. |
+| `run_goal_driven.py resume --proposal --source` | Authoritative tree and configuration-bound proposal base → ProjectSession.submit_proposal → normal compiler, Admission, DAG, local effects and independent acceptance. Explicit policy denies remote effects and the local completion client refuses dispatch. |
+| GoalComposer and delegated Worker | Existing project_context on normal planning/delegation → existing ContextPacker, final wire preflight and recorded Gateway. Role-specific guidance is inline, dynamic facts retain their existing owners. |
+| `local.file@1 read_file` observation | Existing bounded reader and input identity now use the precise file for the Checker subject. Real trial plus CLI regression prove unrelated README/artifact edits retain the unit catalog receipt; old scopes remain historical. |
+
+Evidence is recorded under `reports/agent-runtime-convergence-20261125/VERIARBOR_USAGE.md`. This extension does not award generic C01–C10 qualification or change live authorization.
+
+## Project-specific growth in the existing external entry (2026-11-29)
+
+- status --agent-context projects the exact existing GoalAcceptance plan, and the configuration-bound proposal base includes its identity. ProjectSession accepts an isolated goal_plan through the existing GoalAcceptance validator without requesting a DAG run.
+- Existing ExecutionAuthority requirement resolution supplies initially registered immutable input hashes and verified component contents to the shared closure. GoalComposer, Admission and Permit use that same method. Scoped requirements and real producers are still propagated. Unverified reads retain conservative handling.
+- Bounded offline proof: see reports/agent-runtime-convergence-20261125/PROJECT_GROWTH.md. The verified trial sources are isolated to avoid interfering with an independently changing shared Host.
+
+## Project-owned local continuation
+
+The existing goal-driven entry supports explicit Project adoption and a local
+next Run using an exact approved base. Status reads the FileRunStore project
+selection. Existing ProjectSession and ExecutionAuthority still own mutation
+and execution, and GoalAcceptance owns evidence. A shared structural baseline
+carries no Permit or Provider authority. Published transfers keep the original
+attempt and authority checkpoints available in their original identities.
+
+## 2026-12-03 需求驱动回归与真实项目复验
+
+- 目标及原因。以经验诊断中的 SCC 与 Persona 反例验证当前 Host 候选。恢复查询剖析显示同一目录及其子主题重复读取相同文件。去除单批主题身份重复读取和目录二次遍历，保留每个主题的原有哈希、隔离和链接校验。所属设计为 Core Architecture 的 Documents, context and agent handoff 及 Host Project Agent Boundary 的 Evidence and recovery。
+- 历史承诺及信息。复验 `_resolved_requirements` 对已提交边界、真实读取关系与旧摘要的区分。纯信息修订沿用 `revise` 和现有 TaskFeedback，不引入新的数据源。只允许明确已授权、来源及作用域可核验的反馈关系。以真实样本检查变更前后的正式验收、回执、无关消费者、失败和反例。
+- 计量及反证。固定身份比较本轮修改前后的完整及紧凑查询、重复读数和证据内容。文件变化、缺失、链接拒绝、跨项目反馈及真实消费依赖仍须得到原有处理。隔离运行独立 Agent 对照，区分自然采取的研发步骤与已有脚本所证明的机制能力。
+- 接入修正。Persona 原授权明确禁止 Provider token 和外发，旧预检却将零计数和空外发范围当作无效。`preflight` 与 `start --local`、显式本地提案共享检查，只在本地路径接受这些限制。Provider 路径继续要求正额度和明确外发范围。检查使用 `build_session(..., None)` 并验证没有 Provider 分派；不调整账本或权限。
+- 反馈边界复用现有 `BoundedFileActions` 路径限制，避免登记出 ContextPacker 无法加载的链接。提交和消费读取继续校验原始反馈的同项目谱系与执行回执。验证未登记来源、链接文件重定向及未授权作用域。
+- 接续反例。真实 SCC 新 Run 保留了原回执，内部 Worker 能按重定向后的范围取得历史反馈，但外部 `status --agent-context` 的最新尝试投影没有这条旧尝试的经验。复用 ContextPacker 与 TaskFeedback 的同一路径向 Agent 角色提供有界反馈和作用域。保持 Worker 路由、项目隔离和正式验收。坏指针在外部状态显示诊断，不能伪装成经验或阻断其他基线材料。

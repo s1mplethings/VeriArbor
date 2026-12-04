@@ -23,6 +23,15 @@ Historical sections below describe their dated scope; later evidence does not
 retroactively qualify an earlier source. Current audit and conflicts:
 ../reports/mechanism-consolidation-20261121/DOCUMENTS.md.
 
+The [Growth Model](VERI_GROWTH_MODEL.md) defines current project structure,
+growth, information flow and continuity semantics.
+
+Status and acceptance share the existing live subject identity checks. One subject
+query hashes a file once when multiple requested directories or file subjects cover
+it. The compact CLI view derives from the same verified read. Local submission uses
+the supplied proposal and the normal admission/execution authorities without a
+model planning scope.
+
 For current routing behavior consult the Host boundary rather than copying its
 field definitions here. The dated 2026-11-20 first routing section's statements
 that positive attribution is unimplemented and advanced models unverified were
@@ -71,6 +80,10 @@ superseded by the following live-experience section, within its stated scope.
 上方 Requirements/GoalAcceptance 负责用户结果、细化、优先关系和独立判断条件。
 正式验收输入及预期不能由 Worker 放宽。解释场景不等于硬编码样例；参考算法、
 布局和方法专属临时工作属于可替换实现，不应登记为永久必需的验收目标。
+项目也可明确要求产生结果的方法具备通用性、可复用性或其他可验证能力。
+这些过程要求和成果要求由同一阳光树维护，由项目 Checker 针对声明范围分别给出证据。
+目标权重进入差距优先级、动态注意力和策略比较。验收继续由必需要求及适用证据决定。
+Host 配置入口、继承和修订语义见 Project Agent Boundary。
 下方 CapabilityTree 保留多对多目标关联，执行依赖仍编译为同一个 DAG。
 共享表示多个消费者依赖兼容能力，不要求合并成巨大模块。
 
@@ -421,6 +434,8 @@ The two-consumer confluence/retirement scenario in `reports/branch-confluence-20
 ### v0.1 开发者预览范围冻结（2026-11-20）
 当前开放局部契约、Worker 申请→原 Session/Compiler/Admission 新分配及 Permit→执行提交、独立观察和公开恢复。目标与验收归上方，方法由 Worker 选择，Planner 协调依赖和缺口。普通静态输入必须存在；合法生产 Port 的 read_bindings 可以指向未来产物。
 本版在同一通用 Admission/提交锁边界拒绝分支退役、已有绑定合流，以及涉及 ACTIVE Permit 或未核对 UNKNOWN 效果的相关热修改；停稳后可正常修订。不相关分支仍可推进。写入冲突复用执行层路径规则，同时比较 target_scope 和 component_roots。
+
+2026-11-29 修订了既有绑定及退役的全面冻结。Admission 和图提交锁共用转换验证。既有本地组件消费者可在固定自身契约的前提下，按实际 Port 接口和当前生产、独立观察证据显式重绑及重试。已执行的可选叶独立退役时，当前图引用、必要目标、活跃执行及未解决效果仍受保护。提交使被移除或重绑影响的当前结果资格失效。历史回执保持可认证。重新采用走当前准入、执行和验收。参见[使用手册](VERIARBOR_USAGE_ZH.md#替换版本与分支边界)。
 已明确证明未发送的本地停止可撤销对应 Permit 并结清本地资源决策；上游 UNKNOWN 不因此释放。公开恢复仍恢复相匹配的权威树与版本，不以节点成功代替 Root 观察。
 本轮 V1–V3 限定证据见 reports/developer-preview-20261120-000837。G1/G3 未闭环，发布状态 BLOCKED；不是完整架构资格。真实 Worker CLI 的解包行为检查通过，但正式观察缺少入口发现清单，Root 仍证据不足。未来应简化入口发现及局部失败反馈，不能把此方法清单升级为用户永久义务。
 
@@ -511,3 +526,13 @@ Adapter、RSIManager、注意力/修复/策略管理器或平行执行体系。
 职责表、准入逐条核对、A–H 与九步验收、G0–G9 目标板见
 `reports/agent-runtime-convergence-20261125/DECISION.md` 与 `REPORT.md`。
 复验：RSI 6/6、注意力 235/235、隔离 14/14、A–H 子集 19/19、六文件 325/325 通过。
+
+## Project selection and execution binding
+
+The FileRunStore project directory owns the atomic selection of the current
+working Run for explicitly adopted projects. Existing goal configuration,
+committed goal plan and ExecutionAuthority tree determine the current
+structural revision. The inherited baseline carries structure contracts and
+content-bound evidence references. It carries no admission for new effects.
+A local writer needs the current Run plus the exact current proposal base.
+Older references remain available under their original evidence identities.
