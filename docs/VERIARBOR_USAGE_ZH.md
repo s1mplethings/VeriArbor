@@ -27,7 +27,7 @@ Agent 可以起草配置和 Checker 候选。项目方确认业务要求、授�
 继承的结果带有 `origin_run_id` 和原尝试引用。此查询的 `proposal_base` 为空时，
 以现有 Campaign 入口续行。可通过绑定哈希、角色和任务或要求的正式
 `context_documents` 投递反馈连接。接收方在下一次工作上下文读取同一观察的当前建议。
-[反馈连接格式](F:/CGKN-LeanLoop-V1-20261101/docs/PROJECT_AGENT_BOUNDARY.md)
+反馈连接格式见所用 Host 的 `docs/PROJECT_AGENT_BOUNDARY.md`。
 
 ```json
 {
@@ -80,11 +80,30 @@ Agent 可以起草配置和 Checker 候选。项目方确认业务要求、授�
 
 各案例以自己的节点、自己的 `capability_ref` 提交。节点配置例如 `{"executor_ref":"local.command@1","goal":"Observe invalid quantity rejection","invocation_id":"invalid-quantity","entrypoint":"inspect.py","read_paths":["inspect.py"],"requirement_refs":["R1"]}`。在真实观察安装后让对应 Checker 的 `depends_on` 列出全部案例。需要新增公共命令时可登记独立的 `interface_id`。同一 ID 归组的是可共同核验的公开调用和版本。不同正式叶契约若共用 `capability_ref`，可能得到 `existing local capability contract changed`。复用同一能力身份须维持其契约。固定案例若声明了主业务对象为读取输入，主输入改变仍可能触发复验。
 
+支持 `completion.checker_input_protocol: "stdin-json-v1"` 的 Host 可通过 stdin 向独立 Checker 传输完整的 UTF-8 JSON。协议包含 `schema: "GoalCheckerInput@1"`、`requirements` 和 `executions`。Checker 仍接收 `--workspace`，并按原验收格式写 stdout。协议由有权方明确登记并绑定到 Checker 身份，需要取得当前验收证据。已有 argv Checker 可保持原配置。
+
 ## 在工作中查询和使用状态
 
 用 `status --agent-context` 获得当前目标、要求、配置与树身份、已提交树及其执行器和依赖、节点状态、结果引用、Skill 索引、组件候选、独立验收和预算/窗口。空树的 `proposal_base` 仍绑定当前配置。若有正在运行的 Session，等其释放后重新获取提交基准。结果的 `ref.path` 相对配置中的 `<run_root>/store`，读取后可对照 `ref.sha256`。以当前状态和正式回执判断适用性，历史文件可用于追因。
 
-大型项目先用 `status --agent-context --compact` 恢复工作。紧凑视图保留验证后的结果引用、要求和提案基准。需要完整目标条件、节点契约或证据细节时去掉 `--compact`。纯本地入口接受显式的零 Provider 调用和 token 限额，以及空的 `allowed_egress`。
+工作范围未知时，先用 `status --agent-context --compact` 找当前缺口、节点和证据。已知目标或节点时，若 Host 的 `--help` 列出 `--focus`，直接获取相关状态。未带这些选项的 Host 可继续使用紧凑查询和完整查询。纯本地入口接受零 Provider 调用和 token 限额，以及空的 `allowed_egress`。
+
+### 从局部目标接续
+
+下列命令适用于提供 `--focus`、`--since` 和 `--evidence` 的 Host。使用项目实际的根目标或节点 ID。可用类型为 `node:`、`goal:`、`requirement:`、`capability:` 和 `archive:`。重复 `--focus` 可扩展范围。
+
+```powershell
+$Local = @('status', '--config', $Config, '--agent-context', '--focus', 'goal:root')
+$Snapshot = Join-Path (Get-Location) 'scoped-status.json'
+python -X utf8 $Entry @Local --output $Snapshot
+python -X utf8 $Entry @Local --since $Snapshot
+```
+
+局部状态提供 `state.nodes`、`state.downstream`、`state.goals`、`state.feedback` 和 `state.dependency_review`。`state.global_requirements` 与 `state.project.resource_scope` 保留全局约束。`state.goal_results` 表示当前独立验收，`revision.proposal_base` 用于正式提案。遇到未知读取范围，按返回的 `unresolved_scopes` 扩大查证。
+
+`--since` 接收同一项目、Run 和查询范围的局部完整快照。`cgkn.application.agent_context.apply_context_delta(base, update)` 校验两端状态身份并生成下次可用的基础。旧快照不再适用时，查询返回当前局部状态和 `fallback` 原因。
+
+需要读取当前局部状态引用的 Store 原件时，使用 `--evidence <相对路径> <SHA-256> --output <新文件绝对路径>`。TaskFeedback 的 `receipt_sha256` 识别规范化的尝试 JSON，读取尝试原件时使用 `receipt_file_ref.path` 和 `receipt_file_ref.sha256`。旧 Host 可按其正式回执中的 Store 引用核对对应内容身份。优先复用现有能力与有来源的历史经验；继续通过 TaskFeedback 修订保存新的限制、支持观察和反例。
 
 | 需要作的决定 | 实际入口或消费者 |
 | --- | --- |
@@ -126,7 +145,7 @@ python -X utf8 $Entry status --agent-context --config $Config
 
 本地提案的 `proposal_outcome` 分开报告两项结果。先看 `execution.state` 与 `actual_executions`、`reused_nodes`、`failed_nodes`、`blocked_nodes` 判断本次工作。 `EXECUTED` 表示存在本次实际尝试，节点是否成功按列表和回执判断。 `NOT_EXECUTED` 也适用于只提交目标计划或只复用的情况。已知的过期基准、冻结配置或会话拒绝返回 `REJECTED`。再看 `project_acceptance.complete` 和 `obligations` 判断当前整个项目。入口拒绝时该验收快照可能为空，可从稳定入口重新读取。历史回执继续使用原字段。
 
-先用 `status --agent-context --compact` 导航当前目标、能力、适用反馈和回执身份。需要完整反馈的实现差异、完整目标和观察细节时，去掉 `--compact`。
+使用当前 Host 的局部查询或紧凑查询定位能力和证据。需要完整反馈或正式目标条件时，使用 `status --agent-context`。
 
 恢复已有项目时保留项目和 Run 标识、原 workspace、控制配置、Checker、账本与预算和原执行窗口。CLI 的普通 `resume` 会尝试使用有授权的 API 路径。无需模型的工作使用显式提案入口。发现在途或未知效果时查看保存的请求、账本和回执，经原对账机制确认后再重试。经授权的要求或源码变化走 `revise` / `extend` / `revise-sources`，保留原历史。
 
@@ -211,6 +230,8 @@ Checker 版本变化可使旧验收不适用，即使生成文件和生产回执
 **退役与恢复。** 用单独的 `remove_node` 提案退役已执行并停稳的可选执行叶。确认已有正式要求和目标无需该叶，且不存在真实消费者、活跃 Permit 或未解决效果。用 `status --agent-context` 的 `archived_nodes` 查看历史节点和证据适用性。需要恢复时，在当前批准范围内用正常 `add_node` 再采用，由 Host 重新检查当前契约、绑定和效果并执行，旧回执仍可追溯。要合并能力，先完成逐个消费者的正式迁移，再退役实际达到这些条件的冗余叶。仍被兼容观察、必要目标或其他消费者引用的节点继续保留。[库存生命周期示例](../examples/stock_ports/README.md#结构生命周期)提供完整提案与回执。
 
 已治理的项目 Skill 是可复用策略与资格，和本使用 Skill 的文档不同。注册入口接收 `{manifest, receipt_ids}`，必须属于当前项目，并使用独立回执。导出选择 `{skill_id, version}`，导入是候选，`requalify-skill` 用 `{skill_id, version, receipt_ids}` 取得当前项目范围内的资格。模型选择只有在实际需要 Provider 并有授权时发生。通过正式配置的 `resource_and_effect_limits.models`、可用范围及现行项目策略决定路由，核对持久账本和实际请求。单次恢复或策略/Skill 数量增长不构成递归能力改善的证据。
+
+已有产物可从原受治理执行或当前独立验证取得证据。正式 Skill 需要可验证的来源能力、契约、当前策略及事务 Checker 血缘。目标验收的 `checker_version` 和事务回执的 `checker_identities` 各有用途。事务血缘缺失时，以 TaskFeedback 记录有适用范围的建议，或保留可重新验证的组件候选。后续可针对真实适用场景独立核验现有产物，沿 [资格规则](CAPABILITY_GATES_AND_SKILLS.md#skill-lifecycle) 取得当前证据。
 
 新需求明确后先查哪些既有对象仍满足原条件。新增消费者可以复用原生产者，修复应从真实失败涉及的最小影响范围开始。提案失败时按返回的拒绝原因重读当前状态。项目存在多个合法需求且提案不能唯一确定所属业务时，用 `decision_audit.requirement_refs` 和相关节点的 `config.requirement_refs` 明示选择。指定 `acceptance_goal_id` 或项目方登记的 `invocation_id` 后，Host 可从对应定义取得该节点的正式需求引用。API 请求中的 `$context_ref` 指向压缩正文，可从公开目标的 `requirement_refs` 直接取得业务标识。将适用的本地经验及失败引用带入下一次行动，长期自主策略调整仍需实际运行证明。
 
