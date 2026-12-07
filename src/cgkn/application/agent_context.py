@@ -825,11 +825,12 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
             row['agent_update'] = {field: value for field, value in update.items() if field not in {'parent', 'depends_on'}}
         return row
 
+    current_only = decision or (detail == 'overview' and not resources)
     visible_work = selected_work or relevant(work['work'])
-    if decision and not selected_work:
+    if current_only and not selected_work:
         visible_work = {key: row for key, row in visible_work.items() if row.get('status') != 'done'}
     visible_feedback = relevant(work['feedback'])
-    if decision:
+    if current_only:
         revisions = {key: row.get('revision') for key, row in work['capability'].items()
                      if row.get('status') != 'retired'}
         visible_feedback = {key: row for key, row in visible_feedback.items()

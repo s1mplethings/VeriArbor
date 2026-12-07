@@ -17,6 +17,7 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 `status` 给出项目概览。已知局部可直接用 `--focus node:<ID>`、`goal:<ID>`、`capability:<ID>`、`requirement:<ID>` 或 `work:<ID>`，只需方向时加 `--brief`。已知工作 ID 时，`work:<ID>` 同时取得该工作及当前相关目标、能力与反馈。仅需找范围时先返回目标、工作和能力索引所需字段。已经确定需要项目全局关系或完整内容时，用 `--full` 直接取得当前状态。相关条件可通过重复 `--focus` 在一次查询取得。可用 `--output <新文件>` 将完整 JSON 留在本地，并按字段、引用或源码行段读取。已有快照可用同范围和同明细层的 `--since <文件>`，需要某个已引用原件时用 `--evidence <Store 相对路径> <SHA-256>`。普通概要与简版展示目标和能力导航信息。完整记录由聚焦细节、全量或引用原件提供。只读查询无需生成项目文档。查询退役能力可用 `--focus archive:<ID>`。输出标记其历史状态和原件，可用于回查经验。
 
 普通 `status --full --evidence <路径> <SHA-256>` 也可读取已被修订的本项目记录。
+默认概览保留进行中的工作与当前可用成果。已结案 Work、已解决反馈和已失效的版本反馈可通过聚焦或全量查询回查。已知 Work ID 时可用 `status --focus work:<ID> --brief` 快速定位。
 已授权的 OpenAI 调用可用 `veriarbor-openai responses --project <ID> --config <配置> --focus work:<ID>`，
 另提供模型和最大输出参数，stdin 写当前任务及有用观察。每个新决策读取最新状态。
 已结束的工具链和工作历史可按引用取回。同层将发现关联到接收方能力或目标，
@@ -29,6 +30,10 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 优先使用当前 Harness 开放的编辑、执行、原生并行、Skill 和 MCP。支持独立上下文时，从当前 Work、用户条件和证据入口接续。Codex 客户端的手动压缩能力随所用界面和权限而定。当前 Agent 只有实际暴露的工具可主动调用。独立 Responses 的当前状态输入及活动工具链另按 Provider 计量。OpenAI、Qwen 和 DeepSeek 用于按需增加模型与执行资源。[Codex 子 Agent](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [客户端命令](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 
 ### 项目记录的当前来源和适用范围
+
+阶段切换提供一次判断机会。Agent 根据下一步仍需要的细节、活动工具和恢复成本，选择继续会话或先更新当前 Work 再请求原生压缩。容量保护仍由 Runtime 负责。支持 App Server 的客户端可在该线程空闲时发出 `thread/compact/start`，等原生压缩项和回合完成后接着工作。只有发起请求回执时，仍需观察完成事件。恢复从当前 Work 与必要原件开始，API 决策继续使用其独立的动态上下文。
+
+已安装 Codex CLI 时，可以用 `veriarbor-codex --config project.json --task task.md --until <带时区的截止时间> --evidence events.jsonl` 启动管理本次任务的原生线程。任务文件说明本次工作和授权限制，客户端沿用 Codex 的登录及权限配置。Agent 在保存进行中的 Work 后，可以用精确 JSON 请求 `continue` 或 `compact_continue`。客户端确认原生回合结束及压缩完成后自动提交接续回合。每个已消费的 Work 版本在本次运行只接续一次。失败、超时和普通结束停止本次续行，项目 Work 可供合法恢复。事件文件可能含有项目标识，应保存在本地。
 
 同一事项沿用 `kind` 和 `id`。聚焦 Work 时，模型输入中的 `related_work` 提供相关进行中或已完成工作的简要状态和引用。要修改共享记录，可把当前记录的 `ref` 作为 `base_ref` 一并提交。`base_ref: null` 表示仅在该 ID 尚不存在时创建。发生 `PROJECT_WORK_BASE_CHANGED` 时读新版本再决定修改，原请求的精确重试仍复用收据。旧调用可省略 `base_ref`，并继续使用原有无条件写入语义。
 

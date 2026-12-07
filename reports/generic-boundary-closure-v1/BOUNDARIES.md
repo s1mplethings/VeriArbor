@@ -327,3 +327,41 @@ attempt and authority checkpoints available in their original identities.
 - 接入修正。Persona 原授权明确禁止 Provider token 和外发，旧预检却将零计数和空外发范围当作无效。`preflight` 与 `start --local`、显式本地提案共享检查，只在本地路径接受这些限制。Provider 路径继续要求正额度和明确外发范围。检查使用 `build_session(..., None)` 并验证没有 Provider 分派；不调整账本或权限。
 - 反馈边界复用现有 `BoundedFileActions` 路径限制，避免登记出 ContextPacker 无法加载的链接。提交和消费读取继续校验原始反馈的同项目谱系与执行回执。验证未登记来源、链接文件重定向及未授权作用域。
 - 接续反例。真实 SCC 新 Run 保留了原回执，内部 Worker 能按重定向后的范围取得历史反馈，但外部 `status --agent-context` 的最新尝试投影没有这条旧尝试的经验。复用 ContextPacker 与 TaskFeedback 的同一路径向 Agent 角色提供有界反馈和作用域。保持 Worker 路由、项目隔离和正式验收。坏指针在外部状态显示诊断，不能伪装成经验或阻断其他基线材料。
+
+## Ordinary context projection follow-up (2026-12-07)
+
+The first SOP Studio pilot uses installed ordinary status for recovery. Its
+default overview currently carries completed Work and revision-inapplicable
+feedback even though the Responses decision projection already suppresses both.
+The existing context owner in ARCHITECTURE.md and the ordinary project-agent
+boundary own this change. Use the existing active-record rules in the overview
+without changing write, reference, exact focused/full retrieval, Provider decision,
+or acceptance authority. Explicit resource queries keep their requested scope.
+The regression records a completed Work, a resolved feedback, an outdated
+revision-scoped feedback and an unresolved feedback. The overview should keep the
+unresolved fact and the full and exact Work views should retain the closed records.
+
+## Stage-based continuation follow-up (2026-12-07)
+
+The SOP Studio continuation tests native compaction at a real work boundary.
+ARCHITECTURE.md assigns project truth to Work and native session execution to
+the Runtime. Update the installed Usage Skill, onboarding template and guide
+so an Agent can weigh stale material, open tool exchanges and recovery cost
+before requesting the client's native operation. Keep model capacity protection
+native, preserve Provider decision preparation and all project record formats.
+Verify that an active tool exchange never requires a handoff, that a phase
+change can proceed without compaction, and that a request receipt alone is not
+treated as completion. No new runtime controller or package version is needed
+for this guidance-only follow-up.
+
+## Optional Codex native continuation (2026-12-07)
+
+The runtime-integration owner in ARCHITECTURE.md delegates session operations
+to Codex App Server. Add an optional installed client for its own new project
+thread. A completed turn may explicitly request continuation using an existing
+Work reference; ordinary records continue to have no session effects. Require a
+fresh live Work revision, correlated native compaction completion, and the
+original caller deadline before submitting the same task's next turn. Abort
+uncertain events, failed turns and unstated intent. Preserve native tools,
+permission defaults, project state and Provider paths. Check duplicate,
+unrelated or failed events and passive Work against the native client tests.

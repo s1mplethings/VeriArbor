@@ -110,6 +110,17 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
     update = call("status", *focus, "--since", str(snapshot))
     assert set(update["changes"]) == {"recorded_results"}
     assert apply_context_delta(paused, update) == call("status", *focus)
+    record("capability", "inspect", revision="v2")
+    record("feedback", "resolved", status="done", capability_refs=["inspect"])
+    record("feedback", "old", status="open", capability_refs=["inspect"], applies_to={"inspect": "v1"})
+    record("feedback", "current", status="open", capability_refs=["inspect"], applies_to={"inspect": "v2"})
+    overview = call("status")["state"]
+    assert set(overview["recorded_results"]) == {"result", "inspect-again"}
+    assert set(overview["feedback"]) == {"retained", "publishing", "current"}
+    historical = call("status", "--full")["state"]
+    assert historical["recorded_results"]["paused"]["status"] == "done"
+    assert {"resolved", "old"} <= historical["feedback"].keys()
+    assert call("status", *focus)["state"]["recorded_results"]["paused"]["status"] == "done"
     assert not calls
 
     before = set((tmp_path / "run").rglob("*"))
