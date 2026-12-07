@@ -552,6 +552,34 @@ def _validate_resource_refs(store, workspace, refs):
             raise ValueError('resource reference must identify a Provider call or a runtime artifact')
 
 
+def _validate_observation(workspace, observation):
+    if (not isinstance(observation, dict)
+            or observation.keys() - {'kind', 'measurements', 'conditions', 'limitations', 'uncertainty', 'evidence'}
+            or observation.get('kind') not in ('observed', 'hypothesis')):
+        raise ValueError('invalid project observation')
+    for field in ('conditions', 'limitations'):
+        values = observation.get(field, [])
+        if not isinstance(values, list) or not all(isinstance(value, str) and value.strip() for value in values):
+            raise ValueError(f'observation {field} must list nonempty text')
+    if 'measurements' in observation and not isinstance(observation['measurements'], dict):
+        raise ValueError('observation measurements must be an object')
+    if 'uncertainty' in observation:
+        _text(observation['uncertainty'])
+    evidence = observation.get('evidence', [])
+    if not isinstance(evidence, list) or observation['kind'] == 'observed' and not evidence:
+        raise ValueError('observed results require at least one workspace evidence reference')
+    from hashlib import file_digest
+
+    for ref in evidence:
+        if (not isinstance(ref, dict) or set(ref) != {'path', 'sha256'}
+                or not isinstance(ref['path'], str) or not isinstance(ref['sha256'], str)):
+            raise ValueError('invalid observation evidence reference')
+        path = workspace_resource_path(workspace, ref['path'])
+        with path.open('rb') as stream:
+            if file_digest(stream, 'sha256').hexdigest() != ref['sha256']:
+                raise ValueError('OBSERVATION_EVIDENCE_CHANGED')
+
+
 def record_agent_work(store, project_id, run_id, workspace, record):
     """Record the Agent's work in project history without assigning audit authority."""
     from pathlib import Path
@@ -559,7 +587,8 @@ def record_agent_work(store, project_id, run_id, workspace, record):
     if not isinstance(record, dict):
         raise ValueError('project record must be an object')
     allowed = {'id', 'kind', 'summary', 'reason', 'goal_refs', 'capability_refs', 'files',
-               'parent', 'depends_on', 'ports', 'entrypoint', 'status', 'revision', 'resource_refs'}
+               'parent', 'depends_on', 'ports', 'entrypoint', 'status', 'revision', 'resource_refs',
+               'base_ref', 'applies_to', 'observation'}
     if record.keys() - allowed:
         raise ValueError('unknown project record fields: ' + ', '.join(sorted(record.keys() - allowed)))
     kind = record.get('kind')
@@ -572,8 +601,11 @@ def record_agent_work(store, project_id, run_id, workspace, record):
     for key in ('reason', 'parent', 'entrypoint', 'status', 'revision'):
         if key in record and (not isinstance(record[key], str) or not record[key].strip()):
             raise ValueError(f'{key} must be a nonempty string')
-    if 'status' in record and record['status'] not in {'open', 'in_progress', 'ready', 'blocked', 'done'}:
-        raise ValueError('agent work status must be open, in_progress, ready, blocked or done')
+    statuses = {'open', 'in_progress', 'ready', 'blocked', 'done'}
+    if kind == 'capability':
+        statuses.add('retired')
+    if 'status' in record and record['status'] not in statuses:
+        raise ValueError('agent work status must be one of ' + ', '.join(sorted(statuses)))
     for key in ('goal_refs', 'capability_refs', 'depends_on', 'files'):
         if key in record and (not isinstance(record[key], list)
                 or not all(isinstance(ref, str) and ref.strip() for ref in record[key])):
@@ -589,7 +621,45 @@ def record_agent_work(store, project_id, run_id, workspace, record):
         if kind not in {'work', 'feedback'}:
             raise ValueError('resource_refs are for work and feedback')
         _validate_resource_refs(store, workspace, record['resource_refs'])
-    work = {**record, 'run_id': run_id, 'source': 'PROJECT_AGENT', 'acceptance_authority': False}
-    # Each logical item may be refined. The exact same record remains idempotent.
-    request = 'project-work:' + stable_hash(work)
-    return store.append_project_record(project_id, request, {'kind': 'PROJECT_WORK', 'work': work})
+    base_ref = record.get('base_ref')
+    if base_ref is not None and (not isinstance(base_ref, dict) or set(base_ref) != {'path', 'sha256'}
+                                 or not all(isinstance(value, str) and value for value in base_ref.values())):
+        raise ValueError('invalid project record base_ref')
+    if 'applies_to' in record and (kind != 'feedback' or not isinstance(record['applies_to'], dict)
+            or not all(isinstance(key, str) and key.strip() and isinstance(value, str) and value.strip()
+                       for key, value in record['applies_to'].items())):
+        raise ValueError('feedback applies_to must map capability IDs to revisions')
+    if 'observation' in record and kind != 'feedback':
+        raise ValueError('project observations belong to feedback')
+
+    work = {key: value for key, value in record.items() if key != 'base_ref'}
+    work.update(run_id=run_id, source='PROJECT_AGENT', acceptance_authority=False)
+    payload = {'kind': 'PROJECT_WORK', 'work': work}
+    if 'base_ref' in record:
+        payload['base_ref'] = base_ref
+
+    def check(history):
+        revisions = (entry for entry in reversed(history)
+                     if entry['value']['payload']['kind'] == 'PROJECT_WORK'
+                     and entry['value']['payload']['work']['kind'] == kind
+                     and entry['value']['payload']['work']['id'] == record['id'])
+        current = next(revisions, None)
+        if 'base_ref' in record and base_ref != (current['reference'] if current else None):
+            raise ValueError('PROJECT_WORK_BASE_CHANGED: read the current record before revising')
+        if current and current['value']['payload']['work'] == work:
+            return current['reference']
+        if 'observation' in record:
+            observation = record['observation']
+            _validate_observation(workspace, observation)
+            if observation['kind'] == 'hypothesis':
+                from itertools import chain
+
+                if current and any(entry['value']['payload']['work'].get('observation', {}).get('kind') == 'observed'
+                                   for entry in chain([current], revisions)):
+                    raise ValueError('PROJECT_OBSERVATION_REQUIRES_DISTINCT_HYPOTHESIS_ID')
+        return None
+
+    # A cited base distinguishes an intentional return to an earlier state from a retry.
+    request = 'project-work:' + stable_hash(payload if 'base_ref' in payload else work)
+    return store.append_project_record(project_id, request, payload,
+                                       check=check if 'base_ref' in record or 'observation' in record else None)

@@ -26,6 +26,17 @@ scoped reads, and in-progress records, use the [project Usage Skill](.agents/ski
 testing and readiness. Actual production resource use is a cost to weigh against
 progress and necessary quality. The Agent adjusts methods based on evidence
 within the existing user requirements and budget authority.
+Use the project goal, current gaps and valid capabilities to choose work. Improve
+how you combine existing capabilities and native Runtime tools as results warrant.
+Keep methods worth inheriting in the existing project Work, feedback, capability
+records or Skills. These choices belong to the Agent at the relevant scope.
+Start each new decision from the current Work, constraints and relevant facts.
+Keep active tool exchanges intact. Record useful results and evidence references
+in the project, and let peers read feedback through their shared capability or
+Work. Use the Runtime's context controls where available.
+Update one stable record per fact or Work when its scope stays the same. Cite the
+current record before revising shared state. Keep observations and hypotheses
+distinct, and retain measurements, applicability, limits and the original evidence.
 Formal execution and independent qualification use the
 explicit strict interface described in the [integration guide](docs/VERIARBOR_USAGE_ZH.md).
 

@@ -16,6 +16,53 @@ TaskFeedback attaches lessons to their observation and formal references.
 Shared dependency and audience rules feed the internal and external context
 views. The existing identity and authorization rules apply to each view.
 
+### Growth in the use of project capabilities
+
+Project Agents use current goal gaps, reusable capabilities, active Work and
+applicable learning to choose and improve how they work. The existing capability
+relationships, Work, feedback and Skills can retain a reusable method and the
+conditions under which it helped. Local researchers can develop those methods
+within their own scope. The native Harness retains its editing, execution,
+delegation and session controls. Provider integrations extend the available
+resources. See the [project growth model](VERI_GROWTH_MODEL.md).
+
+### Current context for ordinary model decisions
+
+The trees, Work, feedback and receipts are lasting project state. A decision is
+a temporary projection of current requirements, constraints, relevant Work,
+capability interfaces and applicable feedback plus caller-selected observations.
+Use existing focus relationships and references to recover original evidence.
+Local roles may select their methods and publish scoped feedback directly for
+peer consumption. A coordinator can expand the same project view when an
+interface, counterexample or resource conflict affects the overall result.
+
+The ordinary OpenAI adapter resolves the existing project configuration and Head
+on each new decision. Its request contains the selected current view. Feedback
+marked `done` remains in the Store for lookup and exits the default input. During a
+pending function exchange, the caller retains the original input and all replayable
+Responses output items, including opaque encrypted reasoning, then appends the
+results for the exact call IDs. The next decision starts with fresh input. The
+caller controls function execution and can explicitly request complete state.
+Every POST reserves against the existing Provider ledger. The formal Gateway
+retains its per-role ContextPacker, wire preflight and independent acceptance.
+Codex and hosted Agents own their session input and history. Project feedback is
+available to independent Responses peers on their next request.
+
+Use the stable kind and ID to revise one ordinary record. An optional
+`base_ref` compares the exact current record under the existing project writer
+lock. Exact retries reuse their receipt. A capability revision starts with its
+own artifacts, ports and status. Decision views omit feedback pinned to a
+different capability revision and keep the original citation available. An
+explicit observation carries its source digest, measurements, conditions and
+uncertainty as supplied. Hypotheses that challenge it use a distinct identity.
+Source identity authenticates the evidence bytes. Authority to interpret them
+and to grant formal acceptance remains with the existing owners.
+
+Work-focused decisions expose navigation for related completed and active Work.
+The wire projection folds exact structural duplication and keeps different
+records, conditions and provenance independently visible. The full local view
+and its history remain available for complex decisions and recovery.
+
 The source binding hashes installed policy and runtime files under portable
 package-relative keys. Old Runs retain their original absolute keys and
 configuration. Promotion to an authorized successor requires an exact

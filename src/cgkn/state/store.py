@@ -99,7 +99,7 @@ class FileRunStore:
             previous = reference
         return result
 
-    def append_project_record(self, project_id, request_id, payload):
+    def append_project_record(self, project_id, request_id, payload, *, check=None):
         """Single atomic history commit; retries reuse the same immutable event."""
         from datetime import datetime, timezone
         from veriarbor.model import stable_hash
@@ -115,6 +115,10 @@ class FileRunStore:
                 if prior['value']['payload'] != payload:
                     raise ValueError('PROJECT_REQUEST_ID_CONFLICT')
                 return prior['reference']
+            if check is not None:
+                unchanged = check(history)
+                if unchanged is not None:
+                    return unchanged
             path = root / 'evidence' / (stable_hash([project_id, request_id]) + '.json')
             value = {'project_id': project_id, 'request_id': request_id,
                 'sequence': len(history), 'previous_ref': history[-1]['reference'] if history else None,

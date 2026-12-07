@@ -1,0 +1,108 @@
+---
+name: veriarbor-openai
+description: Delegate ordinary project research to OpenAI Responses or managed Agents sessions using the existing project context and explicit API budget.
+---
+
+# OpenAI API delegation for a VeriArbor project
+
+Use `veriarbor-openai models` and `veriarbor-openai --help` from the same
+installed environment as `python -m veriarbor`. The checkout launcher
+`python tools/openai_agent.py` delegates to that entry. The tool uses the process
+`OPENAI_API_KEY`, with Windows user environment lookup when it was not inherited.
+
+Choose the native Runtime or Provider according to the work. Use the Provider
+to extend available models and execution resources. Measure its input handling
+separately from native session compaction or continuation. Decide whether
+delegation pays for itself, which available model to use, and
+how many branches to start. Consult the actual project experience and usage
+with `status --focus work:<ID> --resources`. Compare task outcomes and usage
+from comparable previous work before choosing a model. Use a fresh project
+configuration's scoped status for each project. The model and concurrency are
+supplied by the calling Agent.
+
+## Context and feedback
+
+For a fresh decision, use `--config <project-config> --focus work:<ID>` with
+the UTF-8 task and applicable observations on stdin. The adapter reads the
+current Project Head and scope for each decision. Use `--full` for complete
+current state, `--resources` to resolve selected usage evidence, or omit
+`--config` and supply authorized excerpts when only certain fields may leave
+the project. Check the local status before sending sensitive material. Remote
+sessions have no automatic access to the Store. Record useful findings and
+usage references with `record`. A peer can write feedback keyed to the receiving
+capability. The recipient reads it in its next scoped decision. Use `--audit`
+when formal evidence is required.
+
+A Work-focused decision includes short references to related active and
+completed Work. Read the selected artifact or original observation if the
+reference does not suffice. Keep measurements and their conditions together.
+Feedback pinned with `applies_to` leaves the default view when a required
+capability revision changes. Before writing shared state, use the current `ref`
+as `base_ref` so an intervening update is reported to the caller.
+
+## Bounded text Responses
+
+Set these existing Provider budget variables in the invoking environment. Use
+one isolated ledger per authorized run and share it across concurrent calls.
+All callers sharing a ledger must use the same authorized limits. Confirm
+published rates for the selected model, service tier and context size.
+
+- `CGKN_PROVIDER_BUDGET_LEDGER` — path in the project's approved evidence location.
+- `CGKN_PROVIDER_MAX_API_CALLS`, `CGKN_PROVIDER_MAX_INPUT_TOKENS`, `CGKN_PROVIDER_MAX_OUTPUT_TOKENS` and `CGKN_PROVIDER_MAX_ESTIMATED_COST` — approved cumulative limits.
+- `CGKN_PROVIDER_INPUT_COST_PER_MILLION` and `CGKN_PROVIDER_OUTPUT_COST_PER_MILLION` — verified USD rates for the request. Use the higher applicable input rate for conservative reservation.
+
+```powershell
+Get-Content -Raw -Encoding utf8 task.txt |
+  veriarbor-openai responses --project <project-id> --config <path> --focus work:<ID> --model <model> --max-output 192
+```
+
+Set the Windows pipeline output encoding to UTF-8. Independent calls can run concurrently from
+the invoking Agent and share the same ledger. This path sends one text-only
+request with a server-side output token limit. The ledger uses the exact wire
+UTF-8 bytes plus framing allowance for input reservation. Rates must cover any
+applicable long-context tier and cache writes. `--evidence-dir <existing-dir>`
+retains exact POST bodies and response receipts and enables the ledger's durable
+response archive. Use an authorized local directory. Provider usage, estimated
+pricing and verified billed totals have different sources.
+
+For caller-owned local functions, the installed Python adapter
+`cgkn.providers.openai_agent` provides `prepare_responses(args, prompt,
+instructions=..., tools=...)`, `send_bounded_response(key, args, body)`,
+`response_function_calls(body, receipt)` and `continue_responses(body, receipt,
+outputs)`. `args` uses the Responses command's fields. The caller supplies tool
+schemas and executes only its authorized functions. `outputs` maps each pending
+call ID to a JSON-serializable result. Keep the exact body and receipt while a
+function chain is active. When work moves to its next decision, record the useful
+findings and call `prepare_responses` again with the new task. No model summary
+call or previous-response link is required.
+
+## Hosted work
+
+Use these paths only when the user has authorized the applicable variable
+spend. `--accept-provider-spend-risk` records that choice at invocation.
+Managed `--budget-cents` is best effort and can be exceeded. Responses
+`--subagents` limits simultaneous subagents across the tree, with no documented
+total spawning cap. Use fixed-budget text mode when the authorization requires
+a reliable cap.
+
+- `start --model <model> --budget-cents <cents> --accept-provider-spend-risk` starts a separate managed session using the task on stdin. Add `--subagents <n>` for native delegation and `--hosted` for an OpenAI-hosted execution environment. Without it, the task is text-only.
+- `status <session>`, `items <session>`, `turns <session>` and `subagents <session>` read provider state. Use `--subagent <id>` with `items` or `turns` for a branch. Retain the session ID and read until the expected turn terminates. Follow `has_more` with `--after` and the last ID.
+- `send <session> --submission <unique-id> --accept-provider-spend-risk` takes text on stdin. It steers an active session or starts a follow-up in an idle session. Reuse that submission ID and the same input when retrying an ambiguous message. Inspect sessions and items before repeating an ambiguous start.
+- `cancel <session>` stops the current managed turn cooperatively.
+- `responses ... --subagents <n> --accept-provider-spend-risk` enables native Responses Beta delegation. Select a supported model. Inspect `multi_agent_call` output for actual delegation and messaging.
+
+For an active 蛀虫, assign one managed subagent to seek counterexamples and
+share findings with the coordinator while other subagents work. Across
+independent sessions, the main Agent can read available items and relay
+provenance and evidence with `send`. Save applicable conclusions through the
+existing project feedback path.
+
+Use response/turn IDs, the returned model, token breakdown and request wall
+time when recording evidence. Managed session `usage` and spend readings are
+best-effort and may arrive late. Per-request wall time for session creation
+measures the HTTP operation. Use turn events/items for actual task duration.
+
+References:
+[Agents sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions) ·
+[Session budgets](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage) ·
+[Responses Multi-agent](https://developers.openai.com/api/docs/guides/responses-multi-agent)

@@ -126,6 +126,44 @@ def _fields(row, *keys):
     return {key: row[key] for key in keys if key in row}
 
 
+def _exact_unique(rows):
+    result = {}
+    for row in rows:
+        result.setdefault(identity(row), row)
+    return list(result.values())
+
+
+def _current_work(previous, row, reference, *, decision):
+    # Status updates may carry forward a subject, but a new revision does not inherit old artifacts.
+    inherited = previous.copy()
+    if 'revision' in row and row['revision'] != previous.get('revision'):
+        for key in ('entrypoint', 'ports', 'files', 'resource_refs', 'observation', 'observation_ref',
+                    'observation_summary', 'reason', 'status'):
+            inherited.pop(key, None)
+    if decision and 'reason' not in row and any(
+            key in row and row[key] != previous.get(key) for key in ('summary', 'status')):
+        inherited.pop('reason', None)
+    if 'observation' in row:
+        inherited.pop('observation_ref', None)
+        inherited.pop('observation_summary', None)
+    elif 'observation' in inherited:
+        inherited.setdefault('observation_ref', previous['ref'])
+        original_summary = previous.get('observation_summary', previous['summary'])
+        if row['summary'] != original_summary:
+            inherited['observation_summary'] = original_summary
+        else:
+            inherited.pop('observation_summary', None)
+    current = {**inherited, **row, 'ref': reference}
+    if current['kind'] == 'capability' and current.get('status') == 'retired':
+        for key in ('entrypoint', 'ports', 'files'):
+            current.pop(key, None)
+    if decision:
+        for key in ('goal_refs', 'capability_refs', 'depends_on', 'files'):
+            if key in current:
+                current[key] = list(dict.fromkeys(current[key]))
+    return current
+
+
 def _citations(value):
     if isinstance(value, dict):
         if set(value) == {'path', 'sha256'}:
@@ -412,8 +450,6 @@ def project_agent_command(args, parser):
     """Default installed entry. Its only writes are local project records."""
     import sys
 
-    from cgkn.state import FileRunStore
-    from cgkn.state.goal_config import current_goal_config, read_goal_config_file
     from cgkn.state.project_evidence import record_agent_work
 
     if args.resources and (args.command != 'status' or args.evidence):
@@ -434,7 +470,63 @@ def project_agent_command(args, parser):
     if args.output and (args.output.exists() or not args.output.parent.is_dir()):
         raise ValueError('--output must be a new file in an existing directory')
 
-    config = read_goal_config_file(args.config, audit=False)
+    config, workspace, store, run, head, selected, records, initialized = _ordinary_project(
+        args.config, args.command)
+    project = config['project_id']
+    if args.command in {'prepare', 'preflight'}:
+        value = {'status': 'READY', 'project_id': project, 'workspace': str(workspace),
+                 'provider_dispatched': False}
+        print(json.dumps(value, ensure_ascii=False))
+        return 0
+    elif args.command == 'start':
+        if not selected and not initialized:
+            store.append_project_record(project, 'project-work-initialization',
+                                        {'kind': 'PROJECT_WORK_INITIALIZED', 'run_id': run,
+                                         'workspace': str(workspace), 'goal': config['root_goal']})
+        value = {'status': 'INITIALIZED', 'project_id': project, 'run_id': run, 'provider_dispatched': False}
+    elif args.command in {'record', 'register-skill'}:
+        source = args.record or args.skill
+        if source is None:
+            parser.error('record requires --record; register-skill accepts --record or --skill')
+        record = json.loads(source.read_text(encoding='utf-8-sig'))
+        if args.command == 'register-skill' and (not isinstance(record, dict) or record.get('kind') != 'skill'):
+            raise ValueError('register-skill requires a project record with kind skill')
+        ref = record_agent_work(store, project, run, workspace, record)
+        value = {'status': 'RECORDED', 'reference': ref, 'acceptance_authority': False,
+                 'provider_dispatched': False}
+    else:
+        detail = ('full' if args.full or args.agent_context and not (args.compact or args.focus)
+                  else 'brief' if args.brief else 'focused' if args.focus else 'overview')
+        value = project_work_context(store, config, run, records, focus=args.focus, detail=detail,
+                                     formal=selected, head=head, resources=args.resources)
+        if args.since:
+            value = context_delta(value, args.since)
+        if args.evidence:
+            ref = dict(zip(('path', 'sha256'), args.evidence))
+            historical_record = args.full and any(row['reference'] == ref for row in records)
+            if not historical_record and ref not in list(_citations(value['state'])):
+                raise ValueError('evidence was not cited in this project context')
+            content = store.read_reference_bytes(ref, within=store.root / project)
+            if args.output:
+                with args.output.open('xb') as target:
+                    target.write(content)
+            else:
+                sys.stdout.buffer.write(content)
+            return 0
+    if args.output:
+        with args.output.open('x', encoding='utf-8') as target:
+            json.dump(value, target, ensure_ascii=False)
+            target.write('\n')
+    else:
+        print(json.dumps(value, ensure_ascii=False))
+    return 0
+
+
+def _ordinary_project(config_path, command):
+    from cgkn.state import FileRunStore
+    from cgkn.state.goal_config import current_goal_config, read_goal_config_file
+
+    config = read_goal_config_file(config_path, audit=False)
     project = config['project_id']
     run = config['run_id']
     if not isinstance(project, str) or not isinstance(run, str):
@@ -449,13 +541,11 @@ def project_agent_command(args, parser):
         raise ValueError('root_goal must be nonempty text')
     if not isinstance(config.get('requirements', {}), dict):
         raise ValueError('requirements must be an object')
-    if args.command in {'prepare', 'preflight'}:
+    if command in {'prepare', 'preflight'}:
         if not workspace.is_dir():
             raise ValueError('workspace must be an existing project directory')
-        print(json.dumps({'status': 'READY', 'project_id': project, 'workspace': str(workspace),
-                          'provider_dispatched': False}, ensure_ascii=False))
-        return 0
-    if args.command == 'start' and workspace.is_dir():
+        return config, workspace, None, run, None, None, (), None
+    if command == 'start' and workspace.is_dir():
         store_root.mkdir(parents=True, exist_ok=True)
     if not store_root.is_dir():
         raise FileNotFoundError('project store has not started; run start with an existing workspace')
@@ -477,54 +567,24 @@ def project_agent_command(args, parser):
         raise FileNotFoundError(f'project workspace not found: {workspace}')
 
     records = (store.project_records(project) if not formal
-               or args.command not in {'start', 'record', 'register-skill'} else [])
+               or command not in {'start', 'record', 'register-skill'} else [])
     initialized = next((row['value']['payload'] for row in records
                         if row['value']['payload']['kind'] == 'PROJECT_WORK_INITIALIZED'), None)
     if initialized and not formal and (initialized['run_id'], Path(initialized['workspace'])) != (run, workspace):
         raise ValueError('configured Run or workspace differs from this initialized project')
-    if args.command == 'start':
-        if not formal and not initialized:
-            store.append_project_record(project, 'project-work-initialization',
-                                        {'kind': 'PROJECT_WORK_INITIALIZED', 'run_id': run,
-                                         'workspace': str(workspace), 'goal': config['root_goal']})
-        value = {'status': 'INITIALIZED', 'project_id': project, 'run_id': run, 'provider_dispatched': False}
-    elif not (formal or initialized):
+    if command != 'start' and not (formal or initialized):
         raise ValueError('project has not started; run start')
-    elif args.command in {'record', 'register-skill'}:
-        source = args.record or args.skill
-        if source is None:
-            parser.error('record requires --record; register-skill accepts --record or --skill')
-        record = json.loads(source.read_text(encoding='utf-8-sig'))
-        if args.command == 'register-skill' and (not isinstance(record, dict) or record.get('kind') != 'skill'):
-            raise ValueError('register-skill requires a project record with kind skill')
-        ref = record_agent_work(store, project, run, workspace, record)
-        value = {'status': 'RECORDED', 'reference': ref, 'acceptance_authority': False,
-                 'provider_dispatched': False}
-    else:
-        detail = ('full' if args.full or args.agent_context and not (args.compact or args.focus)
-                  else 'brief' if args.brief else 'focused' if args.focus else 'overview')
-        value = project_work_context(store, config, run, records, focus=args.focus, detail=detail,
-                                     formal=selected, head=head, resources=args.resources)
-        if args.since:
-            value = context_delta(value, args.since)
-        if args.evidence:
-            ref = dict(zip(('path', 'sha256'), args.evidence))
-            if ref not in list(_citations(value['state'])):
-                raise ValueError('evidence was not cited in this project context')
-            content = store.read_reference_bytes(ref, within=store.root / project)
-            if args.output:
-                with args.output.open('xb') as target:
-                    target.write(content)
-            else:
-                sys.stdout.buffer.write(content)
-            return 0
-    if args.output:
-        with args.output.open('x', encoding='utf-8') as target:
-            json.dump(value, target, ensure_ascii=False)
-            target.write('\n')
-    else:
-        print(json.dumps(value, ensure_ascii=False))
-    return 0
+    return config, workspace, store, run, head, selected, records, initialized
+
+
+def project_decision_context(config_path, *, focus=(), full=False, resources=False):
+    """Read the current ordinary project view for one new Provider decision."""
+    if full and focus:
+        raise ValueError('Select --focus or --full')
+    config, _, store, run, head, selected, records, _ = _ordinary_project(config_path, 'status')
+    return project_work_context(store, config, run, records, focus=focus,
+                                detail='full' if full else 'focused' if focus else 'overview',
+                                formal=selected, head=head, resources=resources, decision=not full)
 
 
 def _project_navigation_node(node):
@@ -606,7 +666,8 @@ def _resource_context(work, feedback, config, workspace, *, ledger_path):
     return facts
 
 
-def project_work_context(store, config, run, records, *, focus, detail, formal, head, resources=False):
+def project_work_context(store, config, run, records, *, focus, detail, formal, head,
+                         resources=False, decision=False):
     """Project current structure and recorded facts, without calculating acceptance."""
     from cgkn.state.task_feedback import TaskFeedback
     from veriarbor.skills import SkillRegistry
@@ -631,7 +692,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         if payload['kind'] == 'PROJECT_WORK':
             row = payload['work']
             group = work[row['kind']]
-            group[row['id']] = {**group.get(row['id'], {}), **row, 'ref': record['reference']}
+            group[row['id']] = _current_work(group.get(row['id'], {}), row, record['reference'], decision=decision)
         elif payload['kind'] == 'PREFERENCE':
             supersedes = payload.get('supersedes')
             if supersedes:
@@ -644,7 +705,8 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         goals[key] = {**goal, 'id': key, **({'parent_goal_id': row['parent']} if 'parent' in row else {}),
                       'agent_update': row}
     for key, row in work['capability'].items():
-        node = nodes.get(key, {'id': key, 'capability_ref': key, 'config': {'goal': row['summary']}})
+        node = nodes.get(key, {'id': key, 'capability_ref': key,
+                               'config': {} if decision else {'goal': row['summary']}})
         nodes[key] = {**node, 'depends_on': row.get('depends_on', node.get('depends_on', [])),
                       'parent_id': row.get('parent', node.get('parent_id', '')), 'agent_update': row}
     for goal_id, goal in goals.items():
@@ -663,6 +725,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
     selected_work = {}
     if focus:
         scopes = []
+        work_goals = set()
         for selector in focus:
             kind, _, key = selector.partition(':')
             if kind != 'work':
@@ -672,7 +735,11 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
                 raise ValueError(f'UNKNOWN_CONTEXT_FOCUS: {selector}')
             row = work['work'][key]
             selected_work[key] = row
-            scopes.extend(f'goal:{ref}' for ref in row.get('goal_refs', []) if ref in goals)
+            goal_refs = set(row.get('goal_refs', [])) & goals.keys()
+            if decision and row.get('capability_refs'):
+                work_goals.update(goal_refs)
+            else:
+                scopes.extend(f'goal:{ref}' for ref in sorted(goal_refs))
             for ref in row.get('capability_refs', []):
                 scopes.append(f'capability:{ref}')
                 if ref in nodes or ref in archives:
@@ -681,11 +748,17 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
                                  scopes, archived=archives)
         details = selection[0]
         related_nodes = feedback_nodes(selection, scopes)
-        related_goals = selection[4]
+        parents = {key: {row['parent_goal_id']} for key, row in goals.items()
+                   if row.get('parent_goal_id') in goals}
+        related_goals = selection[4] | relationship_closure(work_goals, parents)
         capabilities = selection[5] | {nodes[key]['capability_ref'] for key in related_nodes if key in nodes}
     caps = capabilities | related_nodes
     show_detail = detail in {'full', 'focused'}
     def relevant(rows):
+        if decision and focus:
+            return {key: row for key, row in rows.items() if (
+                caps.intersection(row['capability_refs']) if row.get('capability_refs')
+                else not row.get('goal_refs') or related_goals.intersection(row['goal_refs']))}
         return {key: row for key, row in rows.items()
                 if not focus or not (row.get('capability_refs') or row.get('goal_refs'))
                 or caps.intersection(row.get('capability_refs', []))
@@ -693,7 +766,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
 
     source = store.root / project / run
     feedback = (TaskFeedback(store, project, run).recorded_context(related_nodes if focus else None)
-                if formal else {})
+                if formal and not decision else {})
     skills = {row['skill_id'] + '@' + row['version']: row for row in SkillRegistry(source / 'skills').index()
               if row['scope'] == 'PROJECT' and row['project_id'] == project
               and (not focus or caps.intersection(row['capability_contract_refs']))}
@@ -748,10 +821,20 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         else:
             row = _summary(node)
         row['execution_status'] = run_state.get('nodes', {}).get(key, {}).get('status')
+        if decision and (update := node.get('agent_update')):
+            row['agent_update'] = {field: value for field, value in update.items() if field not in {'parent', 'depends_on'}}
         return row
 
     visible_work = selected_work or relevant(work['work'])
+    if decision and not selected_work:
+        visible_work = {key: row for key, row in visible_work.items() if row.get('status') != 'done'}
     visible_feedback = relevant(work['feedback'])
+    if decision:
+        revisions = {key: row.get('revision') for key, row in work['capability'].items()
+                     if row.get('status') != 'retired'}
+        visible_feedback = {key: row for key, row in visible_feedback.items()
+                            if row.get('status') != 'done' and all(
+                                revisions.get(cap) == rev for cap, rev in row.get('applies_to', {}).items())}
     resource_context = {}
     if resources:
         # Only committed formal configurations bind a Provider budget ledger.
@@ -785,6 +868,23 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         'skills': {**skills, **relevant(work['skill'])},
         'historical_audit': historical,
     }
+    if decision:
+        state['project'].pop('workspace')
+        root = state['goals'].get('root', {})
+        if root.get('goal') == state['project']['goal']:
+            root.pop('goal')
+        state['linked_materials'] = _exact_unique(state['linked_materials'])
+        if selected_work:
+            related_work = {key: _fields(row, 'summary', 'status', 'revision', 'ref')
+                            for key, row in relevant(work['work']).items() if key not in selected_work
+                            and row.get('status') in {'in_progress', 'blocked', 'ready', 'done'}
+                            and (row.get('capability_refs') or row.get('goal_refs'))}
+            if related_work:
+                state['related_work'] = related_work
+        state.pop('historical_feedback')
+        state.pop('historical_audit')
+        if not any(selector.startswith('archive:') for selector in focus):
+            state.pop('archived_nodes', None)
     return {'schema': SCHEMA, 'view': 'scoped', 'mode': 'project_agent', 'project_id': project,
             'run_id': run, 'scope': list(focus), 'detail': detail,
             **({'resources': True} if resources else {}), 'state': state,

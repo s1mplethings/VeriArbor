@@ -7,8 +7,10 @@ from pathlib import Path
 
 DOCUMENTS = (
     ".agents/skills/veriarbor-usage/SKILL.md",
+    ".agents/skills/veriarbor-openai/SKILL.md",
     "docs/templates/VERIARBOR_AGENTS.md",
     "docs/VERIARBOR_USAGE_ZH.md",
+    "docs/VERI_GROWTH_MODEL.md",
     "docs/PROJECT_OVERVIEW_ZH.md",
     "docs/PROJECT_AGENT_BOUNDARY.md",
     "docs/CAPABILITY_GATES_AND_SKILLS.md",

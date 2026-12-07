@@ -16,6 +16,26 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 
 `status` 给出项目概览。已知局部可直接用 `--focus node:<ID>`、`goal:<ID>`、`capability:<ID>`、`requirement:<ID>` 或 `work:<ID>`，只需方向时加 `--brief`。已知工作 ID 时，`work:<ID>` 同时取得该工作及当前相关目标、能力与反馈。仅需找范围时先返回目标、工作和能力索引所需字段。已经确定需要项目全局关系或完整内容时，用 `--full` 直接取得当前状态。相关条件可通过重复 `--focus` 在一次查询取得。可用 `--output <新文件>` 将完整 JSON 留在本地，并按字段、引用或源码行段读取。已有快照可用同范围和同明细层的 `--since <文件>`，需要某个已引用原件时用 `--evidence <Store 相对路径> <SHA-256>`。普通概要与简版展示目标和能力导航信息。完整记录由聚焦细节、全量或引用原件提供。只读查询无需生成项目文档。查询退役能力可用 `--focus archive:<ID>`。输出标记其历史状态和原件，可用于回查经验。
 
+普通 `status --full --evidence <路径> <SHA-256>` 也可读取已被修订的本项目记录。
+已授权的 OpenAI 调用可用 `veriarbor-openai responses --project <ID> --config <配置> --focus work:<ID>`，
+另提供模型和最大输出参数，stdin 写当前任务及有用观察。每个新决策读取最新状态。
+已结束的工具链和工作历史可按引用取回。同层将发现关联到接收方能力或目标，
+对方下一次聚焦读取时直接取得。工具接续、预算和外发见 [OpenAI Skill](../.agents/skills/veriarbor-openai/SKILL.md)。
+
+### 选择与改进项目研发方法
+
+用当前最大差距、已有能力、在研 Work 和适用证据选择行动。观察结果可以改变原先的分工、工具用法或技术路线。用现有能力关系、Work、反馈或项目 Skill 保存值得继承的方法及其条件。局部 Agent 可以在自己的职责范围独立形成方法。[项目生长规范](VERI_GROWTH_MODEL.md)
+
+优先使用当前 Harness 开放的编辑、执行、原生并行、Skill 和 MCP。支持独立上下文时，从当前 Work、用户条件和证据入口接续。Codex 客户端的手动压缩能力随所用界面和权限而定。当前 Agent 只有实际暴露的工具可主动调用。独立 Responses 的当前状态输入及活动工具链另按 Provider 计量。OpenAI、Qwen 和 DeepSeek 用于按需增加模型与执行资源。[Codex 子 Agent](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [客户端命令](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
+
+### 项目记录的当前来源和适用范围
+
+同一事项沿用 `kind` 和 `id`。聚焦 Work 时，模型输入中的 `related_work` 提供相关进行中或已完成工作的简要状态和引用。要修改共享记录，可把当前记录的 `ref` 作为 `base_ref` 一并提交。`base_ref: null` 表示仅在该 ID 尚不存在时创建。发生 `PROJECT_WORK_BASE_CHANGED` 时读新版本再决定修改，原请求的精确重试仍复用收据。旧调用可省略 `base_ref`，并继续使用原有无条件写入语义。
+
+能力、Work 和反馈可用 `revision` 标识成果版本。换版本时重新声明适用的入口、端口、成果文件和状态。反馈的 `applies_to` 可将能力 ID 映射到确切 `revision`。不再匹配的反馈退出默认模型输入，普通全量状态或历史引用仍可回读。现有未绑定版本的长期经验继续按作用范围提供。
+
+反馈可用 `observation.kind` 区分 `observed` 和 `hypothesis`。`measurements` 对象、`conditions`、`limitations`、`uncertainty` 和原件 `evidence` 按原字段保存。实测记录的 `evidence` 包含工作区相对路径和 SHA-256。修改结构化观察时需更新对应证据。对已有观察提出新假设时使用独立反馈 ID。原件摘要校验内容身份，解释和适用范围仍需结合任务判断。
+
 ### 将实际资源用于生产判断
 
 资源消耗是取得成果的成本。用目标差距、已验证成果和后续所需投入选择工作方法，保留必要验证与用户授权。只在有助于决策时读取用量。缓存输入、非缓存输入与输出分开看，推理 Token 已包含在输出时不另计。观察时间、采用范围和来源随观测保留，未知费用或计算量不填零。
@@ -253,7 +273,7 @@ python -X utf8 -m veriarbor status --audit --agent-context --config $Config
 
 ### 在研究进行中交流阶段认识
 
-多分支确有及时共享证据的需要时，可按 [VeriArbor 使用 Skill](../.agents/skills/veriarbor-usage/SKILL.md#并行研究中的主动蛀虫) 委派原生子 Agent 担任主动蛀虫。以 Codex 为例，主 Agent 可用 `spawn_agent` 说明角色和范围，运行中通过 `send_message` 传递有来源的假设或反例，结束回合后用 `followup_task` 再委派。根据当前 Runtime 的实际状态和权限选择可用接口。普通研究和直接交流仍由研究 Agent 自主处理。
+多分支需要及时共享反例时，可按 [VeriArbor 使用 Skill](../.agents/skills/veriarbor-usage/SKILL.md) 使用当前 Runtime 的原生委派与消息工具。普通研究和直接交流由研究 Agent 自主处理。
 
 有真正的尝试回执后，可用已有 `TaskFeedback.revise` 给同一身份追加建议版本。观察 `status --audit --agent-context` 的 `feedback.linked_task_feedback` 或受管 Worker 的相应交接字段，核对 `advisory.revision`、精确引用和 `supporting_feedback`。`recommendation_excerpt` 提供已保存建议的前 256 字符，需要完整内容时打开该版本的精确引用。已读取者通过原生消息获知重要修订。读取可选经验失败时检查所选链接的诊断并继续处理其他证据。规则、版本和受众的修改沿上述既有路径执行。
 

@@ -1,6 +1,8 @@
 include .agents/skills/veriarbor-usage/SKILL.md
+include .agents/skills/veriarbor-openai/SKILL.md
 include docs/templates/VERIARBOR_AGENTS.md
 include docs/VERIARBOR_USAGE_ZH.md
+include docs/VERI_GROWTH_MODEL.md
 include docs/PROJECT_OVERVIEW_ZH.md
 include docs/PROJECT_AGENT_BOUNDARY.md
 include docs/CAPABILITY_GATES_AND_SKILLS.md

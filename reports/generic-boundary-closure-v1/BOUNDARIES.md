@@ -1,5 +1,19 @@
 # Generic boundary audit — qualification remains open
 
+post6 ordinary `record` delegates cited-record comparison to its existing
+FileRunStore writer transaction. Claim shape, evidence identity and scope remain
+with project evidence and ordinary status projection. Archived records and
+formal acceptance retain their existing authority. Default Responses preparation
+uses the current ordinary projection and the existing exact-wire budget path.
+
+2026-12-07 ordinary `veriarbor-openai responses` delegates project selection and
+historical citations to the ordinary status resolver and FileRunStore. Each POST
+delegates exact-body reservation and terminal accounting to the existing Provider
+ledger. Local function continuation accepts only caller-supplied outputs for
+the pending call IDs. It does not perform the functions or enter formal admission.
+The checkout launcher delegates to the same installed entry. Managed sessions
+retain their provider-owned history and explicit variable-spend authorization.
+
 2026-12-01 project growth maintenance applies the user's current consolidation scope:
 
 | Changed boundary | Existing owner |
