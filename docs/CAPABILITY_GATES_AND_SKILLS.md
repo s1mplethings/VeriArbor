@@ -4,6 +4,12 @@ The Project Agent remains the planning authority. A project owns its own
 CapabilityTree, TreeVersion, evidence, acceptance, UNKNOWN reconciliation and
 budget. A shared SkillRegistry shares strategies, never project PASS or state.
 
+Ordinary project experience and Skills are saved through `record` or
+`register-skill --record` and discovered through project context. An Agent
+judges applicability. This document covers optional formal qualification and
+guarded execution, which use independently recorded evidence. See the
+[project usage guide](VERIARBOR_USAGE_ZH.md#普通项目研发) for normal work.
+
 ## Contracts and admission
 
 `veriarbor.capability.CapabilityContract` declares semantic intent, input/output
@@ -115,8 +121,10 @@ SkillManifest is the machine-readable truth (`skill.json`). It records scope,
 status, signatures, triggers/preconditions, strategy steps, Block/Port/Capability
 references, acceptance refs, known failures, dependency versions/hashes, source
 branch and evidence references, and optional historical resource metrics.
-Unknown token/call/time values are null, not zero. The companion SKILL.md is a
-short deterministic operational rendering with name/description front matter.
+Unknown token/call/time values are null. The registry derives discovery rows and
+instructions from current manifests. Explicit candidate generation can render a
+companion `SKILL.md` with name/description front matter. Existing rendered files
+are retained as historical or user-authored documents.
 
 SkillCandidateGenerator requires qualified semantic + utility PASS, compatible
 interfaces and at least two distinct run receipts/evidence sets by default. It

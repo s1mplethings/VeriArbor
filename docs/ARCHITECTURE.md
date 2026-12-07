@@ -1,5 +1,27 @@
 # Architecture
 
+## Unified project runtime
+
+One installation exposes `veriarbor` and `python -m veriarbor`. The entry
+delegates to the existing goal-driven application. `src/veriarbor` owns
+policy, contracts and identity rules. `src/cgkn` hosts the project runtime,
+FileRunStore, Agent context, feedback, executors and optional Provider
+adapters. Runtime imports policy. Policy imports no runtime on its API path.
+The command module is the executable adapter for that direction.
+
+A project's configuration locates its own workspace and Store. The accepted
+goal plan and Checker evidence drive the goal tree. The capability tree,
+declared Port bindings and execution receipts drive reuse and invalidation.
+TaskFeedback attaches lessons to their observation and formal references.
+Shared dependency and audience rules feed the internal and external context
+views. The existing identity and authorization rules apply to each view.
+
+The source binding hashes installed policy and runtime files under portable
+package-relative keys. Old Runs retain their original absolute keys and
+configuration. Promotion to an authorized successor requires an exact
+runtime source diff and the same Core content, including cases where those
+unchanged policy files have moved. A new Checker observation is required.
+
 ## Development document authority
 
 This section governs development of VeriArbor and its Host integration only.
@@ -18,7 +40,7 @@ Authority ownership: project purpose belongs to PROJECT_OVERVIEW_ZH; frozen
 protocols to CORE_GOVERNANCE_V1; capability contracts to
 CAPABILITY_GATES_AND_SKILLS; pure policy limits to ALGORITHM, PORT_COMPATIBILITY
 and SUBSTITUTION; API surface to PUBLIC_API. Host runtime fields and integration
-belong to Host docs/PROJECT_AGENT_BOUNDARY.md and their actual schemas/code.
+belong to [the Project Agent boundary](PROJECT_AGENT_BOUNDARY.md) and its schemas and code.
 Historical sections below describe their dated scope; later evidence does not
 retroactively qualify an earlier source. Current audit and conflicts:
 ../reports/mechanism-consolidation-20261121/DOCUMENTS.md.
@@ -51,7 +73,7 @@ superseded by the following live-experience section, within its stated scope.
 | 能力树（Block/Port） | 能力积累、组合、复用、替换及真实依赖；Block 是可替换能力单元，不是一次模型调用 | 已实现（`CapabilityTree` / `Block` / `Port` / `impact`） |
 | 蛀虫（学习） | 观察真实结果、错误归因、提取适用经验及长期反馈；不是每步之后的第二 Planner | 已实现（`learning.py` / `context_adaptation.py` / `finish_reason`） |
 | 执行地基 | 真实权限、资源、执行效果、状态、证据、独立验收及合法恢复 | 已实现（`ExecutionAuthority` / `DAGRunner` / `FileRunStore` / 预算账本） |
-| Agent Runtime | 实际工作：理解任务、内部计划、读写文件、执行程序与测试、观察结果、根据错误修复、调整方法、使用 Skill/MCP/子 Agent、持续到完成或真实阻塞 | 采用成熟 Runtime 或已有简单执行器；本仓库不含生产执行器 |
+| Agent Runtime | 实际工作：理解任务、内部计划、读写文件、执行程序与测试、观察结果、根据错误修复、调整方法、使用 Skill/MCP/子 Agent、持续到完成或真实阻塞 | 采用成熟 Runtime。正式交付所需的有界执行与独立观察由仓库内运行实现承担 |
 
 ### 关键边界
 
@@ -224,14 +246,13 @@ Final requests remain visible in existing provider-call records; source bytes,
 selected document bytes and final system+user bytes are different measurements.
 No token usage or cost is inferred from byte counts.
 
-Goal-driven configuration may reuse an existing `project_document` (workspace
-relative). Otherwise a derived PROJECT.md is placed under the existing
-`inputs/runtime-results/project-<identity>/` projection area. This is readable
-context, not a delivered artifact or a second truth store. `project_notes` holds
-mutable assumptions/design notes; confirmed requirements remain formal config
-and GoalAcceptance. Generated-document version conflicts are reported and the
-changed text is not silently substituted for requirements. Free-form external
-Markdown agreement is explicitly unverified; no semantic oracle is claimed.
+Goal-driven configuration may reuse a workspace-relative `project_document`.
+New projects on the storage-converged Host use the existing structured handoff
+and read declared documents. Older Host versions may materialize a derived
+`PROJECT.md` under `inputs/runtime-results/project-<identity>/`. Existing owned
+projections preserve their compatibility and conflicting edits stay visible.
+`project_notes` holds mutable assumptions and design notes. Confirmed requirements
+remain in formal configuration and GoalAcceptance.
 
 Optional `context_documents` entries declare `path`, `roles` (`agent`, `worker`),
 `task_refs` (node IDs), `mode`, optional `sha256`, `line_ranges` (inclusive,

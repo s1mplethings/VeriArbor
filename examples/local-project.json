@@ -1,0 +1,19 @@
+{
+  "project_id": "local-example",
+  "run_id": "first",
+  "run_root": "run",
+  "root_goal": "Deliver the owner's local result with its source reference",
+  "requirements": {
+    "R1": {
+      "must": true,
+      "description": "Preserve the original input while producing the result"
+    }
+  },
+  "inputs_and_workspace": {
+    "workspace": "product"
+  },
+  "resource_and_effect_limits": {
+    "allowed_egress": [],
+    "max_api_calls": 0
+  }
+}

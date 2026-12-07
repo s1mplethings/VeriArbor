@@ -203,25 +203,25 @@ class SkillRegistry:
             minimum_success_count=minimum_success_count,minimum_context_count=minimum_context_count)
         self.lineage_recorder=lineage_recorder
         self.manifest_validator=manifest_validator
-        self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root = Path(root).resolve()
 
     def _path(self, skill_id, version):
         for value in (skill_id, version):
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', value):
                 raise ValueError('invalid skill identity')
-        return self.root / skill_id / version / 'skill.json'
+        path = self.root / skill_id / version / 'skill.json'
+        if not path.resolve().is_relative_to(self.root):
+            raise ValueError('skill path outside registry')
+        return path
 
     def register(self, manifest, validations=()):
-        if manifest.status == 'VERIFIED' and not promotion_check(manifest, validations, **self.authority_options):
-            raise ValueError('SKILL_PROMOTION_REJECT')
-        self._authorize(manifest,validations)
         path = self._path(manifest.skill_id, manifest.version)
         if path.exists():
             raise ValueError('skill version already registered')
+        if manifest.status == 'VERIFIED' and not promotion_check(manifest, validations, **self.authority_options):
+            raise ValueError('SKILL_PROMOTION_REJECT')
+        self._authorize(manifest,validations)
         _write(path, manifest.as_dict())
-        _write_text(path.with_name('SKILL.md'), render_instructions(manifest))
-        self._index()
 
     def _authorize(self,manifest,validations):
         if self.authority_options['execution_mode']=='LEGACY':
@@ -244,8 +244,6 @@ class SkillRegistry:
         _write(path,manifest.as_dict())
         _write(path.with_name('origin.json'),{'packet':origin,'source_authenticated':source_authenticated,
             'qualification':'NEEDS_REVALIDATION'})
-        _write_text(path.with_name('SKILL.md'),render_instructions(manifest))
-        self._index()
         return manifest
 
     def requalify(self, manifest, validations):
@@ -259,28 +257,31 @@ class SkillRegistry:
         verified=replace(manifest,status='VERIFIED')
         self._authorize(verified,validations)
         path=self._path(verified.skill_id,verified.version)
-        _write(path,verified.as_dict());_write_text(path.with_name('SKILL.md'),render_instructions(verified))
-        self._index()
+        _write(path,verified.as_dict())
         return verified
 
     def lookup(self, skill_id, version):
-        return SkillManifest(**json.loads(self._path(skill_id, version).read_text(encoding='utf-8')))
+        return self._read_manifest(skill_id, version)
 
-    def _index(self):
+    def _read_manifest(self, skill_id, version):
+        manifest = SkillManifest(**json.loads(self._path(skill_id, version).read_text(encoding='utf-8')))
+        if (manifest.skill_id, manifest.version) != (skill_id, version):
+            raise ValueError('skill manifest identity differs from registry path')
+        return manifest
+
+    def index(self):
+        """Derive discovery rows from current manifests, including older registries."""
         rows = []
         for path in sorted(self.root.glob('*/*/skill.json')):
-            m = SkillManifest(**json.loads(path.read_text(encoding='utf-8')))
-            rows.append({key: m.as_dict()[key] for key in (
+            m = self._read_manifest(path.parent.parent.name, path.parent.name)
+            values = m.as_dict()
+            rows.append({key: values[key] for key in (
                 'skill_id', 'version', 'task_family', 'scope', 'project_id', 'status',
                 'inputs', 'outputs', 'capability_contract_refs', 'preconditions',
                 'dependency_versions', 'dependency_contract_hashes','checker_identities','environment_identity')})
             rows[-1].update(summary=m.semantic_goal[:160],
                             estimated_prompt_tokens=(len(render_instructions(m)) + 3) // 4)
-        _write(self.root / 'index.json', rows)
-
-    def index(self):
-        path = self.root / 'index.json'
-        return json.loads(path.read_text(encoding='utf-8')) if path.exists() else []
+        return rows
 
     def update_status(self, skill_id, version, status, validations=()):
         m = self.lookup(skill_id, version)
@@ -291,7 +292,6 @@ class SkillRegistry:
         m = replace(m, status=status)
         self._authorize(m,validations)
         _write(self._path(skill_id, version), m.as_dict())
-        self._index()
         return m
 
     def invalidate(self, versions, hashes, *, checker_identities=None, environment_identity=None):

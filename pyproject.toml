@@ -4,11 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "veriarbor"
-version = "0.1.0a1"
-description = "Certified Block substitution, Port contracts and local verification policies"
+version = "0.1.0a3.post4"
+description = "Project-local goals, capability reuse, execution evidence and independent verification"
 requires-python = ">=3.11"
 readme = "README.md"
 license = {file = "LICENSE"}
+dependencies = ["jsonschema>=4,<5"]
+
+[project.optional-dependencies]
+provider = ["httpx>=0.27,<1", "tiktoken>=0.7,<1"]
+test = ["pytest>=8,<10", "httpx>=0.27,<1", "cryptography>=41"]
+
+[project.scripts]
+veriarbor = "cgkn.cli:entrypoint"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["veriarbor*", "cgkn*", "cgnk_knowledge*", "contracts*"]
+
+[tool.setuptools.package-data]
+contracts = ["*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

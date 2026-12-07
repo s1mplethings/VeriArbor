@@ -27,4 +27,5 @@ Thumbs.db
 
 # Local audit archives (selected public reports are explicitly tracked)
 governance/
+!/src/cgkn/governance/
 reports/

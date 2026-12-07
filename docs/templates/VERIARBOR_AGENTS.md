@@ -1,9 +1,11 @@
 ## 使用 VeriArbor
 
-VeriArbor Core 位于 `<CORE>`，Host 位于 `<HOST>`，本项目的正式配置为 `<CONFIG>`。开始或恢复正式工作时，读取 `<CORE>/.agents/skills/veriarbor-usage/SKILL.md`。按需查阅 `<CORE>/docs/VERIARBOR_USAGE_ZH.md`。
+项目配置为 `<CONFIG>`。你判断影响、研发方向、测试需求及是否达到交付条件，使用现有 Runtime 工作。已掌握所需信息时直接继续。资源消耗是取得成果的成本。Agent 可按真实进展和观测选择工作方法，将有证据的经验留在项目中；用户目标、质量和预算授权继续生效。
 
-在配置好的 Python 环境中，用 `python <HOST>/scripts/run_goal_driven.py status --agent-context --compact --config <CONFIG>` 查项目概览。已知节点或目标且 Host 支持 `--focus` 时，使用 `--focus node:<ID>` 或 `--focus goal:<ID>` 代替 `--compact`。按手册用 `--since` 接续已保存的范围，用 `--evidence` 读取当前引用的原件。
+用普通 `status` 定位，已知目标、节点或工作 ID 时用 `--focus` 直接取得细节，确需完整状态时用 `--full`。大结果用 `--output` 保存并按需读原件。已有同范围、同明细的快照时可用 `--since`。
 
-尚无 Run 时，按手册准备项目方确认的配置与独立 Checker，先用 `preflight --local` 和 `start --local`。已有业务目录可用批准配置中的 `inputs_and_workspace.workspace_mode` 设置 `existing`。普通业务工作使用现有 Runtime。重要发现进入现有 TaskFeedback，保留来源和适用条件。
+阶段结果或暂停断点写入同一项目记录。Runtime 支持时，可从项目配置和任务启动独立工作上下文。并行子 Agent 按需接收相关约束与证据入口，向上交付决策所需结论和原件位置。
 
-正式本地变更使用 `resume --config <CONFIG> --proposal <PACKET> --source "<实际来源>"`。`PACKET` 包含当前 `proposal_base` 和提案；局部视图在 `revision` 下提供该基准。通过原配置继续已有 Run。若存在未确认的执行效果或资源问题，保留原证据和账本，走既有授权或对账入口。以当前独立 Checker 回执和要求验收状态判断交付。
+`python -m veriarbor record --config <CONFIG> --record <JSON>` 将 Agent 结论、反馈或能力留在本项目。普通研发无需提案、Checker 或回执。独立验收采用明确请求的 `--audit`。产品源码、运行边界和用户授权按项目原有规则维护。
+
+用 `python -m veriarbor.onboarding --output <新目录>` 导出官方 Skill、配置示例及 `docs/VERIARBOR_USAGE_ZH.md`。

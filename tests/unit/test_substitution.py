@@ -1,6 +1,6 @@
 import unittest
 from dataclasses import replace
-from unit.test_block_core import block, cert
+from tests.unit.test_block_core import block, cert
 from veriarbor.substitution import CertifiedReplacement, substitution_cover
 
 

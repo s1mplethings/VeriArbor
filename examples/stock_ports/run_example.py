@@ -49,7 +49,7 @@ def add(node, config, dependencies=()):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--host', required=True, type=Path)
+    parser.add_argument('--host', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--lifecycle', action='store_true', help='verify finite rebind, optional retirement and fresh restore')
     args = parser.parse_args()
@@ -86,13 +86,19 @@ def main():
             'subjects':['stock.json','alternative-stock.json','normalize.py','normalize_alt.py']}]
     save(config_file, config)
     guard = CORE / 'tools/offline_guard'
-    env = {**os.environ, 'PYTHONPATH': os.pathsep.join(map(str, [guard, CORE/'src', args.host])),
-           'CGKN_OFFLINE_GUARD_PATH': str(guard)}
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith(
+        ('PYTHON', 'CGKN', 'VERIARBOR', 'OPENAI', 'ANTHROPIC', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY')
+    )}
+    env['CGKN_OFFLINE_GUARD_PATH'] = str(guard)
+    entry = [sys.executable, '-I', '-X', 'utf8', '-m', 'veriarbor']
+    if args.host:  # Historical comparison only.
+        env['PYTHONPATH'] = os.pathsep.join(map(str, (guard, CORE / 'src', args.host)))
+        entry = [sys.executable, '-X', 'utf8', str(args.host.resolve() / 'scripts/run_goal_driven.py')]
 
     def cli(label, command, *extra, expected=0):
-        completed = subprocess.run([sys.executable, '-X', 'utf8',
-            str(args.host.resolve() / 'scripts/run_goal_driven.py'), command, '--config',
-            str(config_file), *map(str, extra)], capture_output=True, encoding='utf-8', env=env)
+        audit = [] if args.host else ['--audit']
+        completed = subprocess.run([*entry, command, *audit, '--config', str(config_file), *map(str, extra)],
+            cwd=workspace, capture_output=True, encoding='utf-8', env=env)
         if completed.stderr:
             (out / (label + '.stderr')).write_text(completed.stderr, encoding='utf-8')
         value = json.loads(completed.stdout)

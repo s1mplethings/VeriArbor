@@ -15,10 +15,19 @@ Read only what the task needs:
 - Core protocol or authority: [frozen governance](docs/CORE_GOVERNANCE_V1.md).
 - Capability proposal, quality or reuse: [contracts and skills](docs/CAPABILITY_GATES_AND_SKILLS.md).
 - Current architecture and responsibility owners: [architecture](docs/ARCHITECTURE.md).
-- Agent / Runtime / VeriArbor boundary: Host `docs/PROJECT_AGENT_BOUNDARY.md`.
+- Agent / Runtime / VeriArbor boundary: [Project Agent boundary](docs/PROJECT_AGENT_BOUNDARY.md).
 - Current completion goals and stop conditions: [completion board](docs/COMPLETION_BOARD.md).
 - A specific regression: its current test and relevant report. Reports are historical
   evidence, not a new authority; do not load every report into each task.
+
+The installed CLI defaults to project Agent maintenance. Ordinary project
+records and context use the existing project store. For independent continuation,
+scoped reads, and in-progress records, use the [project Usage Skill](.agents/skills/veriarbor-usage/SKILL.md). The Agent judges scope,
+testing and readiness. Actual production resource use is a cost to weigh against
+progress and necessary quality. The Agent adjusts methods based on evidence
+within the existing user requirements and budget authority.
+Formal execution and independent qualification use the
+explicit strict interface described in the [integration guide](docs/VERIARBOR_USAGE_ZH.md).
 
 ## Product boundary rules (highest priority)
 

@@ -261,6 +261,26 @@ class SkillTests(unittest.TestCase):
                     SkillCandidateGenerator(execution_mode='LEGACY').generate(m, receipts, folder)
         self.assertFalse(promotion_check(m, [replace(v, evidence_refs=('same-receipt',)) for v in validations(m)], execution_mode='LEGACY'))
 
+    def test_registry_discovery_uses_manifest_and_preserves_legacy_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'skills'
+            registry = SkillRegistry(root, execution_mode='LEGACY')
+            self.assertEqual(registry.index(), [])
+            self.assertFalse(root.exists())
+            m = manifest()
+            registry.register(m)
+            path = root / m.skill_id / m.version / 'skill.json'
+            self.assertEqual([p for p in root.rglob('*') if p.is_file()], [path])
+            old_index = root / 'index.json'
+            old_index.write_bytes(b'[{"status":"VERIFIED"}]')
+            old_text = path.with_name('SKILL.md')
+            old_text.write_bytes(b'Legacy user edits')
+            self.assertEqual(registry.index()[0]['status'], m.status)
+            registry.update_status(m.skill_id, m.version, 'VERIFIED', validations(m))
+            self.assertEqual(registry.index()[0]['status'], 'VERIFIED')
+            self.assertEqual(old_index.read_bytes(), b'[{"status":"VERIFIED"}]')
+            self.assertEqual(old_text.read_bytes(), b'Legacy user edits')
+
     def test_lazy_load_and_invalidation(self):
         with tempfile.TemporaryDirectory() as folder:
             registry = SkillRegistry(folder, execution_mode='LEGACY')

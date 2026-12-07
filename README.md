@@ -23,12 +23,9 @@ Runtime / Skill / MCP / 工具。
 完整产品定义、Non-goals、职责所有权与边界判断方法见
 [产品边界冻结](docs/PROJECT_OVERVIEW_ZH.md#产品边界冻结2026-11-25)。
 
-The current public package is the pure Python policy foundation: certified Block
-substitution, explicit Port/Effect contracts, local verification policy and
-deterministic verification deduplication. It is not an executor; the Host owns
-planning, execution, durable state, provider calls, accounting and external
-effects. Full capability growth and production-driven model selection remain
-integration goals, not demonstrated end-to-end benefits of this release.
+One VeriArbor installation contains the policy library, project-local runtime,
+state, scoped context, formal execution and independent acceptance.
+The `cgkn` namespace remains an internal compatibility boundary.
 
 - 中文完整项目简介: [docs/PROJECT_OVERVIEW_ZH.md](docs/PROJECT_OVERVIEW_ZH.md)
 - Known failures: [docs/KNOWN_FAILURES.md](docs/KNOWN_FAILURES.md)
@@ -64,26 +61,33 @@ and research roadmap, read the
 
 ## What is in this repository
 
-- `src/veriarbor/` — the pure policy library, standard library only. It does not
-  execute or authenticate checks; the Host owns planning, execution, durable
-  state, provider calls, accounting and external effects. See
-  [Architecture](docs/ARCHITECTURE.md) and [Certified substitution](docs/SUBSTITUTION.md).
-- `tests/` — library unit, property, and integration tests.
-- `apps/promotion_studio/` — a standalone application, independent of the
-  VeriArbor library and the private host repository. It does not import
-  `veriarbor` and uses the standard library at runtime.
-- `docs/` — architecture, API limits, and known failures.
+- `src/veriarbor/` contains the deterministic policy rules.
+- `src/cgkn/` contains the runtime, local state, context and optional Provider adapters.
+- `tests/` covers policy and runtime together.
+- `apps/promotion_studio/` is a standalone application.
+- `docs/` contains usage, architecture and API reference.
 
-## Quick start: library
+## Install and run
+
+Use Python 3.11 or newer.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+$Python = '.venv/Scripts/python.exe'
+& $Python -m pip install '.[test]'
+& $Python -m veriarbor --help
+& $Python examples/stock_ports/run_example.py --output "$env:TEMP/va-stock-lifecycle" --lifecycle
+& $Python -m pytest -q
+& $Python tools/runtime_architecture/kernel_architecture_gate.py
 ```
 
-Python 3.11+ is required. A clean install uses only the standard library at
-runtime.
+Choose a fresh output directory for each example run. Applications can install
+the same wheel and use `veriarbor` or `python -m veriarbor`. Provider clients
+are optional through the `provider` extra and use the project's explicit
+authorization. [项目接入和续行](docs/VERIARBOR_USAGE_ZH.md)
+
+Installed users can export the official Agent skill, project template, guide
+and sample configuration with `python -m veriarbor.onboarding --output ./veriarbor-guide`.
 
 ## Quick start: Promotion Studio
 
@@ -104,9 +108,8 @@ configuration, and safety defaults, see
 
 ## Status and boundaries
 
-- The current public VeriArbor package is the pure policy library; the Host
-  (`F:/CGKN-LeanLoop-V1-20261101`) owns execution, state, provider calls and
-  acceptance. The Host scheduling path makes no production retest-reduction claim.
+- Project configuration determines its own workspace and Store.
+- The installed runtime binds its source identity to each Run and retains the existing independent Checker boundary.
 - Promotion Studio is an offline-tested standalone app; its Bluesky live posting
   is not verified.
 - Formal trust anchor and independent signing are not deployed; the existing
@@ -124,13 +127,17 @@ are bundled. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 ## Implementation boundary
 
 The current source adds governed execution contracts, capability gates, portable
-component packages and cross-project Skill requalification. Core remains the
-policy library; the Host owns execution, state, Provider calls and acceptance.
+component packages and cross-project Skill requalification. Policy rules and runtime responsibilities live in separate packages within this repository.
 See [capability and Skill contracts](docs/CAPABILITY_GATES_AND_SKILLS.md) and
 [Core governance](docs/CORE_GOVERNANCE_V1.md). Historical release results do not
 qualify a newer source revision unless its current tests and receipts do.
 
 ## Using VeriArbor in a project
+
+The project Agent chooses what to read, implement, test and deliver. Use
+`veriarbor status --config <project.json> --full` for broad changes and
+`veriarbor record --config <project.json> --record <result.json>` for useful conclusions.
+The explicit `--audit` workflow provides formal execution or independent acceptance.
 
 For an external Project Agent, start with the [usage Skill](.agents/skills/veriarbor-usage/SKILL.md),
 the [project integration guide](docs/VERIARBOR_USAGE_ZH.md), and the [AGENTS.md snippet](docs/templates/VERIARBOR_AGENTS.md).
