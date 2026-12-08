@@ -1,6 +1,7 @@
 """Optional, project-scoped continuation through the native Codex App Server."""
 
 import argparse
+import hashlib
 import json
 import queue
 import subprocess
@@ -21,6 +22,17 @@ Use existing goal, node, capability or Work selectors relevant to the next actio
 Choose the next work yourself, within the original authorization and deadline.
 An ordinary final message, failure or interruption ends automatic continuation.
 No phase signal is needed while working inside an active turn."""
+
+BOUND_INSTRUCTIONS = """The caller's bound goal is your ongoing objective. The focus is your current attention.
+Choose research, tools and delegation yourself within existing permissions and the original deadline.
+Keep the original obligations visible when goals evolve. A local result does not close the bound goal.
+Delegate a named related goal and its evidence to each independent Agent as appropriate.
+Continue or compact_continue as above. For a terminal assessment, return only JSON:
+{"veriarbor":"stop","outcome":"complete","reason":"How the goal and its necessary requirements are met","evidence":["workspace-relative-file"],"requirements":["necessary-requirement-id"]}
+Use an empty requirements list when there are no applicable necessary identifiers. For "blocked"
+or "no_viable_path", omit requirements and explain the remaining goal gaps and evidence.
+A plain or unsupported final answer causes at most one automatic reassessment without an explicit
+continue. Completion here is your own assessment. Formal acceptance has its existing authority."""
 
 
 def valid_selector(selector):
@@ -151,7 +163,7 @@ class AppServer:
                 return final
 
 
-def project_scope(config, focus, deadline):
+def project_scope(config, focus, deadline, *, return_view=False):
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("Authorized runtime window elapsed")
@@ -165,7 +177,7 @@ def project_scope(config, focus, deadline):
     view = json.loads(response.stdout)
     if response.returncode:
         error = view.get("error", "Ordinary project status failed")
-        if (not focus and view.get("error_type") == "FileNotFoundError" and error in {
+        if (not return_view and not focus and view.get("error_type") == "FileNotFoundError" and error in {
                 "project store has not started; run start with an existing workspace",
                 "project has not started; run start",
         }):
@@ -178,27 +190,143 @@ def project_scope(config, focus, deadline):
         raise RuntimeError(error)
     if view["scope"] != list(focus):
         raise RuntimeError("Project status did not resolve the requested focus")
+    if return_view:
+        return view
     return view["project_id"], view["run_id"]
 
 
-def continue_task(server, thread, cwd, config, original_task, *, until=None):
+def goal_binding(config, goal, deadline):
+    view = project_scope(config, (f"goal:{goal}",), deadline, return_view=True)
+    state = view["state"]
+    target = state["goals"][goal]
+    requirements = {key: row for key, row in state["requirements"].items()
+                    if row.get("must") and (goal == "root" or key in target.get("requirement_refs", []))}
+    parents = []
+    seen = {goal}
+    parent = target.get("parent_goal_id")
+    while parent and parent not in seen and parent in state["goals"]:
+        ancestor = state["goals"][parent]
+        parents.append({key: ancestor[key] for key in ("id", "goal", "requirement_refs") if key in ancestor})
+        seen.add(parent)
+        parent = ancestor.get("parent_goal_id")
+    description = {key: target[key] for key in ("goal", "requirement_refs", "parent_goal_id") if key in target}
+    if update := target.get("agent_update"):
+        description["agent_update"] = {key: update[key] for key in ("summary", "reason", "status", "ref")
+                                       if key in update}
+    return (view["project_id"], view["run_id"]), {
+        "goal_id": goal, "project_goal": state["project"]["goal"],
+        "goal": description,
+        "ancestors": parents, "requirements": requirements,
+        "constraints": state["project"]["constraints"], "workspace": state["project"]["workspace"],
+    }
+
+
+def disposition(text, cwd, binding, original, deadline):
+    """Validate the settled turn's self-assessment and identify its local evidence."""
+    try:
+        value = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(value, dict) or value.get("veriarbor") != "stop":
+        return None
+    outcome = value.get("outcome")
+    keys = {"veriarbor", "outcome", "reason", "evidence"}
+    if outcome == "complete":
+        keys.add("requirements")
+    if (value.keys() != keys or outcome not in ("complete", "blocked", "no_viable_path")
+            or not isinstance(value["reason"], str) or not value["reason"].strip()
+            or not isinstance(value["evidence"], list) or not value["evidence"]):
+        return None
+    if outcome == "complete":
+        requirements = value["requirements"]
+        status = binding["goal"].get("agent_update", {}).get("status")
+        if (status in {"open", "in_progress", "blocked", "retired"}
+                or not isinstance(requirements, list) or not all(isinstance(key, str) for key in requirements)
+                or set(requirements) != original["requirements"].keys()):
+            return None
+    evidence = []
+    workspace = cwd.resolve()
+    for name in value["evidence"]:
+        if not isinstance(name, str) or not name.strip():
+            return None
+        relative = Path(name)
+        path = (workspace / relative).resolve()
+        if relative.anchor or not path.is_relative_to(workspace) or not path.is_file():
+            return None
+        with path.open("rb") as stream:
+            digest = hashlib.sha256()
+            for block in iter(lambda: stream.read(65536), b""):
+                if monotonic() >= deadline:
+                    raise TimeoutError("Authorized runtime window elapsed")
+                digest.update(block)
+        evidence.append({"path": path.relative_to(workspace).as_posix(), "sha256": digest.hexdigest()})
+    return {"outcome": outcome, "reason": value["reason"], "evidence": evidence}
+
+
+def refresh_binding(config, goal, deadline, scope, original):
+    current_scope, binding = goal_binding(config, goal, deadline)
+    if current_scope != scope or any(binding[key] != original[key]
+                                      for key in ("workspace", "project_goal", "requirements", "constraints")):
+        raise RuntimeError("Bound project identity or obligations changed during continuation")
+    return binding
+
+
+def continue_task(server, thread, cwd, config, original_task, *, until=None, goal=None):
     issued_turns = set()
-    scope = project_scope(config, (), server.deadline)
+    original = None
+    binding = None
+    reassessed = False
+    if goal is None:
+        scope = project_scope(config, (), server.deadline)
+    else:
+        scope, original = goal_binding(config, goal, server.deadline)
+        if Path(original["workspace"]).resolve() != cwd.resolve():
+            raise RuntimeError("Bound goal workspace differs from the configured Runtime workspace")
+        if original["goal"].get("agent_update", {}).get("status") == "retired":
+            raise RuntimeError("Cannot launch against a retired goal")
+        binding = original
+        server.log("goal_bound", thread=thread, project=scope[0], run=scope[1], goal=goal)
     instructions = INSTRUCTIONS
+    if original is not None:
+        instructions = instructions.replace(
+            "An ordinary final message, failure or interruption ends automatic continuation.\n", "")
+        instructions += "\n\n" + BOUND_INSTRUCTIONS
     if until is not None:
         instructions += f"\nThe authorized runtime deadline is {until}."
     prompt = original_task + "\n\n" + instructions
     while True:
+        if binding is not None:
+            goal_context = {"original": original, "current": binding} if binding != original else {"current": binding}
+            prompt += "\n\nBound goal and obligations: " + json.dumps(goal_context, ensure_ascii=False)
         result = server.call("turn/start", {"threadId": thread, "cwd": str(cwd),
                               "input": [{"type": "text", "text": prompt}]})
         turn = result["turn"]["id"]
         if turn in issued_turns:
             raise RuntimeError("Native App Server reused an issued turn ID")
         issued_turns.add(turn)
-        request = intent(server.turn_end(thread, turn))
+        final = server.turn_end(thread, turn)
+        request = intent(final)
+        if goal is not None:
+            binding = refresh_binding(config, goal, server.deadline, scope, original)
         if request is None:
-            server.log("stopped", reason="no continuation intent")
-            return
+            if goal is None:
+                server.log("stopped", reason="no continuation intent")
+                return 0
+            stopped = disposition(final, cwd, binding, original, server.deadline)
+            if stopped:
+                server.log("stopped", goal=goal, turn=turn, acceptance_authority=False, **stopped)
+                return 0 if stopped["outcome"] == "complete" else 1
+            if reassessed:
+                server.log("stopped", goal=goal, turn=turn, outcome="incomplete", acceptance_authority=False,
+                           reason="No supported goal disposition after reassessment")
+                return 1
+            reassessed = True
+            server.log("goal_reassessment_requested", goal=goal, thread=thread, turn=turn)
+            prompt = ("The previous turn settled without a supported disposition. Reassess the current "
+                      "bound goal and its remaining obligations, then do useful work or report an evidenced "
+                      "disposition. Select your own next focus.\n\n" + instructions)
+            continue
+        reassessed = False
         action, focus = request
         project, run = project_scope(config, focus, server.deadline)
         if scope != (project, run):
@@ -208,6 +336,8 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None):
         if action == "compact_continue":
             server.call("thread/compact/start", {"threadId": thread})
             server.turn_end(thread, compact=True)
+            if goal is not None:
+                binding = refresh_binding(config, goal, server.deadline, scope, original)
         prompt = ("Continue the same authorized task using this conversation and its original constraints. "
                   f"Read ordinary VeriArbor status for project {project!r}, run {run!r}, "
                   f"config {str(config)!r}, with these focus selectors: {json.dumps(focus)}. "
@@ -218,6 +348,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--task", type=Path, required=True)
+    parser.add_argument("--goal", help="existing goal ID bound for the authorized task")
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--until", required=True, help="unchanged ISO-8601 deadline with offset")
     args = parser.parse_args(argv)
@@ -243,12 +374,12 @@ def main(argv=None):
                 server.send({"method": "initialized"})
                 thread = server.call("thread/start", {"cwd": str(cwd)})["thread"]["id"]
                 server.log("started", thread=thread, project=project["project_id"], deadline=args.until)
-                continue_task(server, thread, cwd, config, task, until=args.until)
+                return continue_task(server, thread, cwd, config, task, until=args.until, goal=args.goal)
             except KeyboardInterrupt:
-                server.log("stopped", reason="client interrupted")
+                server.log("stopped", reason="client interrupted", goal=args.goal, outcome="interrupted")
                 return 130
             except (RuntimeError, TimeoutError, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-                server.log("stopped", reason=str(exc))
+                server.log("stopped", reason=str(exc), goal=args.goal, outcome="incomplete")
                 return 1
     except (OSError, ValueError, KeyError) as exc:
         print(str(exc), file=sys.stderr)

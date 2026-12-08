@@ -166,6 +166,54 @@ def test_tool_items_stay_only_inside_active_decision(project, monkeypatch):
                                                        b'previous_response_id', b'Investigate'])
 
 
+def test_response_goal_binding_stays_independent_of_focus(project, monkeypatch):
+    args, record, _ = project
+    record('capability', 'reader', 'Read records')
+    record('capability', 'private', 'OUTSIDE_CURRENT_FOCUS')
+    record('work', 'read', capability_refs=['reader'])
+    record('goal', 'edge-cases', 'Cover delimiters', parent='root', status='open')
+    record('goal', 'empty-rows', 'First gap', parent='edge-cases', status='open')
+    record('goal', 'outside', 'AN_UNRELATED_GOAL', parent='edge-cases', capability_refs=['private'])
+    args.goal = 'empty-rows'
+    posts = stub_http(monkeypatch, lambda body: completed())
+    agent.responses('credential-fixture', args, 'Inspect one reader approach')
+    first = json.loads(json.loads(posts[-1])['input'])
+    assert first['project'] == 'sample' and first['run'] == 'first'
+    assert first['scope'] == ['work:read']
+    assert set(first['current_context']['goals']) == {'root'}
+    assert first['current_context']['requirements']['R1']['must'] is True
+    binding = first['goal_binding']
+    assert binding['id'] == 'empty-rows'
+    assert [row['id'] for row in binding['lineage']] == ['empty-rows', 'edge-cases', 'root']
+    assert binding['lineage'][-1]['goal'] == 'Build a reader'
+    assert binding['lineage'][0]['agent_update']['summary'] == 'First gap'
+    assert b'OUTSIDE_CURRENT_FOCUS' not in posts[-1] and b'AN_UNRELATED_GOAL' not in posts[-1]
+    record('goal', 'empty-rows', 'Revised gap', parent='edge-cases', status='blocked')
+    args.focus = []
+    next_decision = json.loads(agent.prepare_responses(args, 'Inspect revised scope')['input'])
+    assert next_decision['scope'] == []
+    assert next_decision['goal_binding']['lineage'][0]['agent_update']['summary'] == 'Revised gap'
+    assert next_decision['goal_binding']['lineage'][0]['agent_update']['status'] == 'blocked'
+
+
+def test_invalid_response_goal_binding_fails_before_network(project, monkeypatch):
+    args, record, ledger = project
+    record('work', 'read')
+    record('goal', 'retired', 'Obsolete direction', parent='root', status='retired')
+    record('goal', 'descendant', 'Dependent direction', parent='retired', status='open')
+
+    def unexpected_inventory(_key):
+        pytest.fail('Invalid binding reached model inventory')
+
+    monkeypatch.setattr(agent, 'models', unexpected_inventory)
+    for goal, message in [('missing', 'UNKNOWN_CONTEXT_FOCUS'), ('retired', 'active goal'),
+                          ('descendant', 'valid ancestry'), ('goal:root', 'bare goal ID')]:
+        args.goal = goal
+        with pytest.raises(ValueError, match=message):
+            agent.responses('credential-fixture', args, 'Invalid delegation')
+    assert not ledger.exists()
+
+
 def test_concurrent_peer_scopes_and_unknown_budget(project, monkeypatch):
     args, record, ledger = project
     record('capability', 'a', 'PEER_A')

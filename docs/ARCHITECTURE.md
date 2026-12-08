@@ -20,7 +20,7 @@ views. The existing identity and authorization rules apply to each view.
 
 Project Agents use current goal gaps, reusable capabilities, active Work and
 applicable learning to choose and improve how they work. The existing capability
-relationships, Work, feedback and Skills can retain a reusable method and the
+relationships, feedback and Skills can retain a reusable method and the
 conditions under which it helped. Local researchers can develop those methods
 within their own scope. The native Harness retains its editing, execution,
 delegation and session controls. Provider integrations extend the available
@@ -29,8 +29,9 @@ resources. See the [project growth model](VERI_GROWTH_MODEL.md).
 ### Current context for ordinary model decisions
 
 The trees, Work, feedback and receipts are lasting project state. A decision is
-a temporary projection of current requirements, constraints, relevant Work,
-capability interfaces and applicable feedback plus caller-selected observations.
+a temporary projection of the attached goal, current requirements, constraints,
+activity pointers, capability interfaces and applicable feedback plus caller-selected
+observations.
 Use existing focus relationships and references to recover original evidence.
 Local roles may select their methods and publish scoped feedback directly for
 peer consumption. A coordinator can expand the same project view when an
@@ -58,7 +59,12 @@ uncertainty as supplied. Hypotheses that challenge it use a distinct identity.
 Source identity authenticates the evidence bytes. Authority to interpret them
 and to grant formal acceptance remains with the existing owners.
 
-Work-focused decisions expose navigation for related completed and active Work.
+Work-focused decisions resolve the selected activity pointer to linked goals and
+capabilities. For Codex CLI, optional goal binding is a launch parameter of the
+existing native thread. It remains fixed as attention changes, reuses current
+status and native continuation, and leaves tool procedure to the Agent. An
+Agent disposition and its cited file hashes are ordinary run evidence.
+GoalAcceptance and the Checker retain their existing authority.
 The wire projection folds exact structural duplication and keeps different
 records, conditions and provenance independently visible. The full local view
 and its history remain available for complex decisions and recovery.

@@ -393,3 +393,21 @@ with the same goal reference. The launch text appeared once. The complete
 cross-repository suite still requires the declared Host coverage manifest and
 Gateway checkout. A local checkout used as the Host does not supply the
 Host-specific pytest profile option.
+
+## Bound ordinary Agent goals (2026-12-08)
+
+The ordinary context owner in VERI_GROWTH_MODEL.md and the Runtime boundary
+in PROJECT_AGENT_BOUNDARY.md supply the current authorized goal and requirements.
+The previous SOP Studio run stopped after one native turn despite an open
+operator-action gap. Bind the existing native launcher and optional Provider
+decision to a caller-selected goal. Keep focus separate from the durable bound
+goal. Use ordinary status, the original deadline, and native settled-turn
+identity. A plain final message in bound mode gets one reassessment. Continuing
+beyond it requires a deliberate native signal. An explicit disposition cites
+workspace evidence and cannot create formal acceptance. Keep original obligations
+in the handoff even when ordinary research records change. Preserve current
+authorization, audit and Provider budget paths. Tests cover an open branch after
+local completion, unrelated open nodes, retired binding, duplicate or silent
+settlement, valid incomplete exits and the unchanged unbound call surface.
+
+The 2026-12-08 live Codex App Server smoke ran against a synthetic local workspace and followed three native Agent turns. The first ended after a checkpoint with a plain final and the root deliverable absent. The same thread was reactivated, wrote the deliverable while preserving its input, requested native compaction, and then read back the evidence after compaction. The final disposition cited R1 and a file whose SHA-256 was verified in the workspace. The launcher returned 0 for ordinary completion and recorded acceptance_authority=false. A separate regression exercises a still-open bound branch after focus moves and an attempt to remove a necessary requirement during execution. The full cross-repository profile reported missing Host tests, Host coverage metadata, and Gateway sources and tests on this machine.

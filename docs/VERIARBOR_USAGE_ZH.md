@@ -18,22 +18,54 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 
 普通 `status --full --evidence <路径> <SHA-256>` 也可读取已被修订的本项目记录。
 默认概览保留进行中的工作与当前可用成果。已结案 Work、已解决反馈和已失效的版本反馈可通过聚焦或全量查询回查。已知 Work ID 时可用 `status --focus work:<ID> --brief` 快速定位。
-已授权的 OpenAI 调用可用 `veriarbor-openai responses --project <ID> --config <配置> --focus work:<ID>`，
-另提供模型和最大输出参数，stdin 写当前任务及有用观察。每个新决策读取最新状态。
+已授权的 OpenAI 调用可用 `veriarbor-openai responses --project <ID> --config <配置> --goal <目标 ID>` 绑定本次委派目标。
+另提供模型和最大输出参数，stdin 写当前任务及有用观察。用 `--focus` 另选注意力，
+每个新决策读取当前目标及相关状态。单次请求结束后，由调用 Agent 判断是否再次委派。
 已结束的工具链和工作历史可按引用取回。同层将发现关联到接收方能力或目标，
 对方下一次聚焦读取时直接取得。工具接续、预算和外发见 [OpenAI Skill](../.agents/skills/veriarbor-openai/SKILL.md)。
 
 ### 选择与改进项目研发方法
 
-用当前最大差距、已有能力、在研 Work 和适用证据选择行动。观察结果可以改变原先的分工、工具用法或技术路线。用现有能力关系、反馈或项目 Skill 保存值得继承的方法及其条件。局部 Agent 可以在自己的职责范围独立形成方法。[项目生长规范](VERI_GROWTH_MODEL.md)
+从本次授权的阳光树目标出发，用当前差距、已有能力和适用证据选择行动。观察结果可以改变原先的分工、工具用法或技术路线。用现有能力关系、反馈或项目 Skill 保存值得继承的方法及其条件。局部 Agent 可以在自己的职责范围独立形成方法。[项目生长规范](VERI_GROWTH_MODEL.md)
 
-优先使用当前 Harness 开放的编辑、执行、原生并行、Skill 和 MCP。支持独立上下文时，从当前 Work、用户条件和证据入口接续。Codex 客户端的手动压缩能力随所用界面和权限而定。当前 Agent 只有实际暴露的工具可主动调用。独立 Responses 的当前状态输入及活动工具链另按 Provider 计量。OpenAI、Qwen 和 DeepSeek 用于按需增加模型与执行资源。[Codex 子 Agent](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [客户端命令](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
+优先使用当前 Harness 开放的编辑、执行、原生并行、Skill 和 MCP。独立委派时传递所负责的目标引用、可用权限和证据入口。子 Agent 可以结束其委派，主 Agent 继续依据自己的整体目标工作。Codex 客户端的手动压缩能力随所用界面和权限而定。当前 Agent 只有实际暴露的工具可主动调用。独立 Responses 的当前状态输入及活动工具链另按 Provider 计量。OpenAI、Qwen 和 DeepSeek 用于按需增加模型与执行资源。[Codex 子 Agent](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [客户端命令](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 
 ### 项目记录的当前来源和适用范围
 
-阶段切换提供一次判断机会。Agent 根据下一步仍需要的细节、活动工具和恢复成本，选择继续会话或请求原生压缩。容量保护仍由 Runtime 负责。支持 App Server 的客户端可在该线程空闲时发出 `thread/compact/start`，等原生压缩项和回合完成后接着工作。只有发起请求回执时，仍需观察完成事件。恢复从相关目标、能力与必要原件开始，API 决策继续使用其独立的动态上下文。
+阶段切换提供一次判断机会。Agent 根据下一步仍需要的细节、活动工具和恢复成本，选择继续会话或请求原生压缩。容量保护仍由 Runtime 负责。支持 App Server 的客户端可在该线程空闲时发出 `thread/compact/start`，等原生压缩项和回合完成后接着工作。只有发起请求回执时，仍需观察完成事件。恢复从依附目标、当前差距、相关能力与必要原件开始，API 决策继续使用其独立的动态上下文。
 
-已安装 Codex CLI 时，可以用 `veriarbor-codex --config project.json --task task.md --until <带时区的截止时间> --evidence events.jsonl` 启动管理本次任务的原生线程。任务文件说明本次工作和授权限制，客户端沿用 Codex 的登录及权限配置。Agent 可以在回合末尾用精确 JSON 请求接续，例如 `{"veriarbor":"continue","focus":["goal:source-review","node:video-evidence"]}`。`compact_continue` 会先请求原生压缩并等待结算。每个原生回合只接续一次，未变化的树可在后续回合再次引用。客户端使用同一线程，接续消息引用当前配置和范围。失败、超时和普通结束停止本次续行，项目双树和反馈可供合法恢复。事件文件可能含有项目标识，应保存在本地。
+#### 在 Codex 原生线程中绑定目标
+
+安装 Codex CLI 后，用以下入口启动目标驱动的普通研发。传入当前项目中已获授权的
+目标 ID，例如整体目标 `root`。任务文件写明具体任务和授权限制。Codex 沿用其登录
+及权限配置。
+
+```powershell
+veriarbor-codex --config project.json --task task.md --goal root --until <带时区的截止时间> --evidence events.jsonl
+```
+
+入口在同一项目、Run 和线程中维持绑定，原生续行与压缩后的恢复都读取当前目标。
+新的客户端会话可在仍有效的授权内用同一配置和目标重新启动。Agent 可用精确 JSON
+请求下一回合并改变注意力，例如
+`{"veriarbor":"continue","focus":["goal:source-review","node:video-evidence"]}`。
+`compact_continue` 先请求原生压缩并等待完成。每个原生回合只接续一次。
+
+准备停止时，以精确 JSON 给出整体判断，`evidence` 提供至少一个工作区相对文件路径。
+入口在事件中记录所引用文件的哈希。以下示例中的 `requirements` 填写适用的
+必需要求 ID，无适用项时用空数组。绑定目标已有 `open`、`in_progress`、
+`blocked` 或 `retired` 状态时，入口不接受 `complete`。
+
+```json
+{"veriarbor":"stop","outcome":"complete","reason":"回归和独立样本支持本轮目标达成","evidence":["evidence/result.json"],"requirements":["req-procedure"]}
+```
+
+有整体阻塞或证据表明其余路径不值得继续时，分别使用 `blocked` 或
+`no_viable_path`，省略 `requirements` 并给出剩余差距、理由和证据。入口将结果记录为未完成。
+普通报告结束或判断无效时，入口刷新绑定目标，在授权时限内至多发起一次连续复议。
+复议后仍缺少有效判断或续行请求则以未完成退出。正式验收由既有 GoalAcceptance
+和独立证据决定。用户停止、截止时间及原生失败仍可结束活动。
+未提供 `--goal` 的启动沿用旧的显式续行方式。未接入该入口的普通 Codex 会话可
+按本指南接续工作，其结束仍由自身 Runtime 管理。事件文件应保存在本地。
 
 同一事项沿用 `kind` 和 `id`。Work 仅接受 `id`、`kind`、`goal_refs`、`capability_refs`、`status`、`revision` 和 `base_ref`，并且至少链接一个目标或能力。成果、缺口及方法写入相应目标、能力或反馈。旧 Work 的历史内容可用 `status --full --evidence <path> <sha256>` 回查。要修改共享记录，可把当前记录的 `ref` 作为 `base_ref` 一并提交。`base_ref: null` 表示仅在该 ID 尚不存在时创建。发生 `PROJECT_WORK_BASE_CHANGED` 时读新版本再决定修改，原请求的精确重试仍复用收据。旧调用可省略 `base_ref`，并继续使用原有无条件写入语义。
 

@@ -85,22 +85,55 @@ def _wire(body):
     return json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8')
 
 
+def _goal_binding(state, goal_id):
+    goals = state['goals']
+    lineage = []
+    visited = set()
+    current = goal_id
+    while current:
+        goal = goals.get(current)
+        if not goal or current in visited or goal.get('agent_update', {}).get('status') == 'retired':
+            raise ValueError(f'--goal requires an active goal with valid ancestry: {goal_id}')
+        visited.add(current)
+        row = {key: goal[key] for key in ('id', 'goal', 'parent_goal_id', 'requirement_refs') if key in goal}
+        if current == 'root':
+            row.setdefault('goal', state['project']['goal'])
+        update = goal.get('agent_update', {})
+        if update:
+            row['agent_update'] = {key: update[key] for key in ('summary', 'status', 'ref')
+                                   if key in update}
+        lineage.append(row)
+        current = goal.get('parent_goal_id')
+    return {'id': goal_id, 'lineage': lineage}
+
+
 def prepare_responses(args, prompt, *, instructions=None, tools=()):
     """Prepare one fresh decision. The only history entry point is explicit tool continuation."""
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError('Responses requires a nonempty task')
     config = getattr(args, 'config', None)
+    goal_id = getattr(args, 'goal', None)
     focus = getattr(args, 'focus', ())
     full = getattr(args, 'full', False)
     resources = getattr(args, 'resources', False)
-    if not config and (focus or full or resources):
+    if not config and (focus or full or resources or goal_id is not None):
         raise ValueError('Project context options require --config')
+    if goal_id is not None and (not isinstance(goal_id, str) or not goal_id.strip() or ':' in goal_id):
+        raise ValueError('--goal requires an existing bare goal ID')
     if config:
         view = project_decision_context(config, focus=focus, full=full, resources=resources)
         if args.project != view['project_id']:
             raise ValueError('--project must match the configured project')
-        prompt = _wire({'task': prompt, 'project': view['project_id'], 'run': view['run_id'],
-                        'scope': view['scope'], 'current_context': view['state']}).decode('utf-8')
+        context = {'task': prompt, 'project': view['project_id'], 'run': view['run_id'],
+                   'scope': view['scope'], 'current_context': view['state']}
+        if goal_id is not None:
+            bound = view
+            if goal_id not in bound['state']['goals']:
+                bound = project_decision_context(config, focus=(f'goal:{goal_id}',))
+                if (bound['project_id'], bound['run_id']) != (view['project_id'], view['run_id']):
+                    raise ValueError('Goal binding and current context refer to different projects or runs')
+            context['goal_binding'] = _goal_binding(bound['state'], goal_id)
+        prompt = _wire(context).decode('utf-8')
     body = {
         "model": args.model, "input": prompt, "max_output_tokens": args.max_output,
         "service_tier": "default", "store": False, "truncation": "disabled",
@@ -297,6 +330,7 @@ def main():
     respond.add_argument("--cached-input-rate", type=nonnegative_rate)
     respond.add_argument("--reasoning")
     respond.add_argument('--config', type=Path)
+    respond.add_argument('--goal', help='Bind this decision to an existing project goal ID')
     respond.add_argument('--focus', action='append', default=[])
     respond.add_argument('--full', action='store_true')
     respond.add_argument('--resources', action='store_true')

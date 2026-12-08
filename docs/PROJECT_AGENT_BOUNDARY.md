@@ -20,6 +20,15 @@ or uncertain changes. Save only useful conclusions, goal or capability changes,
 and feedback. Project records carry Agent attribution and no acceptance authority.
 User permissions, resources and formal approvals remain effective.
 
+The opt-in `veriarbor-codex --goal <ID>` launch binds ordinary work to a current
+project goal. The launcher retains the named goal for the run, refreshes it at
+native turn boundaries and can ask the Agent for a bounded reassessment before
+stopping. It records the Agent's disposition and evidence. GoalAcceptance
+continues to own independent acceptance. A desktop conversation outside this
+entry relies on its local instructions for assessing remaining work. A bounded
+Provider request carries the delegated objective as input; the caller owns any
+further research. Neither integration derives permissions from a goal or focus.
+
 The execution permits, Planner, proposals and qualification described below
 apply when using the explicit strict audit or governed execution interfaces.
 Historical audit records can be read during ordinary work. See the
@@ -28,10 +37,12 @@ Historical audit records can be read during ordinary work. See the
 ## 1. Who does the work
 
 The user sets the project goal and designates and authorizes a high-capability
-Project Agent. The Agent pursues that goal and owns research, implementation,
+Project Agent. The Agent attaches to that goal for the authorized work and owns
+research, implementation,
 method choices, experiment design and follow-through. It reads and edits project
 code, inspects evidence and runs tools and tests using its available runtime. It may delegate bounded
-tasks to auxiliary models, Workers or deterministic tools. A Worker gets the
+tasks to auxiliary models, Workers or deterministic tools. Give each delegated
+Agent the applicable goal reference and task scope. A Worker gets the
 task, applicable evidence, tool contract and effect scope. It need not discover
 or direct the entire project.
 

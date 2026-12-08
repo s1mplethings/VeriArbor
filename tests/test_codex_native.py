@@ -131,6 +131,50 @@ def test_plain_message_never_triggers_continuation(monkeypatch):
     assert client.methods==["turn/start"]
 
 
+@pytest.mark.parametrize("outcome,expected", [("complete", 0), ("blocked", 1), ("unsupported", 1)])
+def test_bound_local_final_is_reassessed_once(monkeypatch, tmp_path, outcome, expected):
+    binding = {"workspace": str(tmp_path), "project_goal": "whole result", "constraints": {},
+               "requirements": {"R1": {"must": True}}, "goal": {"goal": "whole result"}}
+    monkeypatch.setattr(native, "goal_binding", lambda *args: (("project", "run"), binding))
+    (tmp_path / "result.txt").write_text("verified evidence")
+    assessment = {"veriarbor": "stop", "outcome": outcome, "reason": "checked",
+                  "evidence": ["result.txt"]}
+    if outcome == "complete":
+        assessment["requirements"] = ["R1"]
+    client = Server("local experiment complete", json.dumps(assessment))
+    assert native.continue_task(client, "ours", tmp_path, Path("config.json"), "original", goal="root") == expected
+    assert client.methods == ["turn/start", "turn/start"]
+    assert "whole result" in client.prompts[1] and "Reassess" in client.prompts[1]
+
+
+def test_bound_goal_remains_after_attention_moves_and_compaction_refreshes(monkeypatch, tmp_path):
+    original = {"workspace": str(tmp_path), "project_goal": "whole result", "constraints": {},
+                "requirements": {}, "goal": {"goal": "original branch"}}
+    current = {**original, "goal": {"goal": "revised branch", "agent_update": {"status": "open"}}}
+    bindings = iter([original, original, current, current, current])
+    monkeypatch.setattr(native, "goal_binding", lambda *args: (("project", "run"), next(bindings)))
+    monkeypatch.setattr(native, "project_scope", lambda *args: ("project", "run"))
+    (tmp_path / "result.txt").write_text("local result")
+    move = json.dumps({"veriarbor": "compact_continue", "focus": ["goal:other"]})
+    stop = json.dumps({"veriarbor": "stop", "outcome": "complete", "reason": "local",
+                       "evidence": ["result.txt"], "requirements": []})
+    client = Server(move, stop, stop)
+    assert native.continue_task(client, "ours", tmp_path, Path("config.json"), "original", goal="branch") == 1
+    assert client.methods == ["turn/start", "thread/compact/start", "turn/start", "turn/start"]
+    assert all(value in client.prompts[1] for value in ("original branch", "revised branch", "goal:other"))
+
+
+def test_bound_necessary_obligations_cannot_be_replaced(monkeypatch, tmp_path):
+    original = {"workspace": str(tmp_path), "project_goal": "whole result", "constraints": {},
+                "requirements": {"R1": {"must": True}}, "goal": {"goal": "whole result"}}
+    bindings = iter([original, {**original, "requirements": {}}])
+    monkeypatch.setattr(native, "goal_binding", lambda *args: (("project", "run"), next(bindings)))
+    client = Server("local experiment complete")
+    with pytest.raises(RuntimeError, match="obligations changed"):
+        native.continue_task(client, "ours", tmp_path, Path("config.json"), "original", goal="root")
+    assert client.methods == ["turn/start"]
+
+
 def test_cross_scope_focus_stops_before_compaction(monkeypatch):
     scopes = iter([("project", "run"), ("project", "other")])
     monkeypatch.setattr(native, "project_scope", lambda *args: next(scopes))

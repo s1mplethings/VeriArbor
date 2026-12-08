@@ -22,11 +22,14 @@ supplied by the calling Agent.
 
 ## Context and feedback
 
-For a fresh decision, use `--config <project-config> --focus node:<ID>` with
-the UTF-8 task and applicable observations on stdin. The adapter reads the
-current Project Head, goals, capabilities and scoped feedback for each decision.
-Select `goal:<ID>` or `node:<ID>` directly, or use a Work pointer to resolve
-its linked tree entries. Use `--full` for complete
+For a delegated research decision, use `responses --config <project-config> --goal <ID>`
+with the UTF-8 task and applicable observations on stdin. Use the bare ID of an
+existing goal within the delegated authority. The adapter reads the current
+Project Head, the bound goal and its active ancestry on a fresh request. Keep
+the same binding for decisions within that delegation. The current context keeps
+its usual overview by default. Select attention with `--focus goal:<ID>`,
+`--focus node:<ID>` or a linked Work pointer. The caller retains its own
+permissions and decides whether to issue another request. Use `--full` for complete
 current state, `--resources` to resolve selected usage evidence, or omit
 `--config` and supply authorized excerpts when only certain fields may leave
 the project. Check the local status before sending sensitive material. Remote
@@ -55,7 +58,7 @@ published rates for the selected model, service tier and context size.
 
 ```powershell
 Get-Content -Raw -Encoding utf8 task.txt |
-  veriarbor-openai responses --project <project-id> --config <path> --focus node:<ID> --model <model> --max-output 192
+  veriarbor-openai responses --project <project-id> --config <path> --goal <goal-id> --model <model> --max-output 192
 ```
 
 Pin the model snapshot reported by inventory when exact model identity is
