@@ -12,7 +12,7 @@ from cgkn.protocol.adaptive_context import ContextPacker
 SCHEMA = 'VeriArborScopedAgentContext@1'
 
 
-def select_scope(tree, plan, selectors, *, archived=()):
+def select_scope(tree, plan, selectors, *, archived=(), local=False):
     nodes = {row['id']: row for row in tree['nodes']}
     goals = {row['id']: row for row in (plan or {}).get('goals', [])}
     by_capability, goal_nodes, node_goals = defaultdict(set), defaultdict(set), defaultdict(set)
@@ -70,9 +70,14 @@ def select_scope(tree, plan, selectors, *, archived=()):
             seeds.update(node for node, row in nodes.items() if requirements.intersection(_intent(row)))
     for goal in selected_goals:
         seeds.update(goal_nodes[goal])
-    branches = relationship_closure(seeds, children)
-    detailed = relationship_closure(branches, dependencies)
-    downstream = relationship_closure(detailed, consumers) - detailed
+    if local:
+        detailed = seeds
+        downstream = set().union(*(dependencies[key] | consumers[key] | children[key]
+                                   for key in detailed)) - detailed
+    else:
+        branches = relationship_closure(seeds, children)
+        detailed = relationship_closure(branches, dependencies)
+        downstream = relationship_closure(detailed, consumers) - detailed
     ancestors = {key: {row['parent_id']} for key, row in nodes.items() if row.get('parent_id')}
     parents = relationship_closure(detailed | downstream, ancestors) - detailed - downstream
     detailed_goals = selected_goals | {goal for node in detailed for goal in node_goals[node]}
@@ -131,37 +136,6 @@ def _exact_unique(rows):
     for row in rows:
         result.setdefault(identity(row), row)
     return list(result.values())
-
-
-def _current_work(previous, row, reference, *, decision):
-    # Status updates may carry forward a subject, but a new revision does not inherit old artifacts.
-    inherited = {} if row['kind'] == 'work' and 'summary' not in row else previous.copy()
-    if 'revision' in row and row['revision'] != previous.get('revision'):
-        for key in ('entrypoint', 'ports', 'files', 'resource_refs', 'observation', 'observation_ref',
-                    'observation_summary', 'reason', 'status'):
-            inherited.pop(key, None)
-    if decision and 'reason' not in row and any(
-            key in row and row[key] != previous.get(key) for key in ('summary', 'status')):
-        inherited.pop('reason', None)
-    if 'observation' in row:
-        inherited.pop('observation_ref', None)
-        inherited.pop('observation_summary', None)
-    elif 'observation' in inherited:
-        inherited.setdefault('observation_ref', previous['ref'])
-        original_summary = previous.get('observation_summary', previous['summary'])
-        if row['summary'] != original_summary:
-            inherited['observation_summary'] = original_summary
-        else:
-            inherited.pop('observation_summary', None)
-    current = {**inherited, **row, 'ref': reference}
-    if current['kind'] == 'capability' and current.get('status') == 'retired':
-        for key in ('entrypoint', 'ports', 'files'):
-            current.pop(key, None)
-    if decision:
-        for key in ('goal_refs', 'capability_refs', 'depends_on', 'files'):
-            if key in current:
-                current[key] = list(dict.fromkeys(current[key]))
-    return current
 
 
 def _citations(value):
@@ -504,7 +478,9 @@ def project_agent_command(args, parser):
             value = context_delta(value, args.since)
         if args.evidence:
             ref = dict(zip(('path', 'sha256'), args.evidence))
-            historical_record = args.full and any(row['reference'] == ref for row in records)
+            historical_record = args.full and any(
+                row['reference'] == ref or ref in row['value']['payload'].get('work', {}).get('evidence_refs', [])
+                for row in records)
             if not historical_record and ref not in list(_citations(value['state'])):
                 raise ValueError('evidence was not cited in this project context')
             content = store.read_reference_bytes(ref, within=store.root / project)
@@ -598,7 +574,7 @@ def _project_navigation_node(node):
     return row
 
 
-def _resource_context(work, feedback, config, workspace, *, ledger_path):
+def _resource_context(work, feedback, config, workspace, *, ledger_snapshot):
     """Resolve explicit links through the configured Provider ledger or original runtime artifact."""
     import hashlib
 
@@ -616,23 +592,16 @@ def _resource_context(work, feedback, config, workspace, *, ledger_path):
     provider_facts = [fact for fact in facts.values() if fact['reference']['kind'] == 'provider_call']
     calls = {}
     ledger_status = 'ledger_unavailable'
-    if provider_facts and ledger_path is not None and ledger_path.is_file():
-        from cgkn.providers.budget import _read
-
-        try:
-            snapshot = _read(ledger_path, {})
-        except RuntimeError:
-            ledger_status = 'ledger_unreadable'
-        else:
-            ledger_status = 'call_not_found'
-            project = config['project_id']
-            linked_calls = {(fact['reference']['run_id'], fact['reference']['call_id']) for fact in provider_facts}
-            for row in snapshot['calls']:
-                if not isinstance(row, dict) or row.get('case_id') != project:
-                    continue
-                run, call_id = row.get('run_id'), row.get('call_id')
-                if isinstance(run, str) and isinstance(call_id, str) and (run, call_id) in linked_calls:
-                    calls[run, call_id] = row
+    if provider_facts and ledger_snapshot is not None:
+        ledger_status = 'call_not_found'
+        project = config['project_id']
+        linked_calls = {(fact['reference']['run_id'], fact['reference']['call_id']) for fact in provider_facts}
+        for row in ledger_snapshot['calls']:
+            if not isinstance(row, dict) or row.get('case_id') != project:
+                continue
+            run, call_id = row.get('run_id'), row.get('call_id')
+            if isinstance(run, str) and isinstance(call_id, str) and (run, call_id) in linked_calls:
+                calls[run, call_id] = row
     for fact in provider_facts:
         ref = fact['reference']
         call = calls.get((ref['run_id'], ref['call_id']))
@@ -670,6 +639,11 @@ def _resource_context(work, feedback, config, workspace, *, ledger_path):
 def project_work_context(store, config, run, records, *, focus, detail, formal, head,
                          resources=False, decision=False, historical_work=False):
     """Project current structure and recorded facts, without calculating acceptance."""
+    from hashlib import file_digest
+
+    from cgkn.providers.budget import TERMINAL_CALL_STATES, _read, configured_ledger_path
+    from cgkn.state import StateStoreError
+    from cgkn.state.project_evidence import current_project_record, workspace_resource_path
     from cgkn.state.task_feedback import TaskFeedback
     from veriarbor.skills import SkillRegistry
 
@@ -677,10 +651,53 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
     tree = {'nodes': []}
     audit = {}
     run_state = {}
+    obligations, certificates, pending = {}, {}, {}
     if formal:
-        tree = store.load_document(project, run, 'capability_tree.json', tree)
+        from cgkn.runtime.node_authority import ExecutionAuthority
+        from cgkn.adapters.veriarbor.certificate_adapter import certificates as qualified_certificates
+        from cgkn.cli import current_acceptance_view
+
         audit = store.load_document(project, run, 'goal_acceptance.json', {}) or {}
         run_state = store.load_document(project, run, 'run_state.json', {}) or {}
+        authority = ExecutionAuthority(store, project, run)
+        with authority.read_snapshot():
+            commit = authority.committed_tree()
+            if commit:
+                tree = commit['tree']
+            active = {}
+            failed = set()
+            for event in authority.events():
+                key, kind = event['node_id'], event['event_type']
+                if kind == 'NODE_PERMIT_ISSUED':
+                    active[key] = event['data']['permit']['permit_id']
+                elif kind in {'NODE_COMMITTED', 'NODE_PERMIT_REVOKED'}:
+                    if active.get(key) == event['data'].get('permit_id'):
+                        active.pop(key, None)
+                if kind == 'NODE_EXECUTION_FAILED':
+                    failed.add(key)
+            for key in active:
+                node = authority.node_view(key)
+                if node.get('permit_status') == 'ACTIVE':
+                    pending[key] = _fields(node, 'state', 'permit_id')
+            for key in sorted(failed):
+                try:
+                    result = store.load_result(project, run, key)
+                except StateStoreError:
+                    pending.setdefault(key, {'status': 'OUTCOME_UNAVAILABLE'})
+                    continue
+                if result.status.value == 'UNKNOWN' or (result.error and result.error.details.get('outcome_unknown')):
+                    pending.setdefault(key, {'status': 'UNKNOWN', 'attempt_id': result.attempt_id})
+            if audit:
+                accepted = current_acceptance_view(
+                    store, {**config, 'run_id': run},
+                    Path(config['inputs_and_workspace']['workspace']), authority=authority,
+                ) or {}
+                obligations = accepted.get('obligations', {})
+                certificates = {key: {**cert.as_dict(), 'fingerprint': cert.fingerprint}
+                                for key, cert in qualified_certificates(accepted).items()}
+        for key, row in run_state.get('nodes', {}).items():
+            if row.get('status') in {'RUNNING', 'UNKNOWN', 'INTERRUPTED_UNKNOWN'}:
+                pending.setdefault(key, _fields(row, 'status', 'latest_result_ref'))
     plan = next(reversed(audit.get('plans', [])), {})
     goals = {goal['id']: {**goal} for goal in plan.get('goals', [])}
     if 'root' not in goals:
@@ -693,7 +710,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         if payload['kind'] == 'PROJECT_WORK':
             row = payload['work']
             group = work[row['kind']]
-            group[row['id']] = _current_work(group.get(row['id'], {}), row, record['reference'], decision=decision)
+            group[row['id']] = current_project_record(group.get(row['id'], {}), row, record['reference'])
         elif payload['kind'] == 'PREFERENCE':
             supersedes = payload.get('supersedes')
             if supersedes:
@@ -703,24 +720,30 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
                                           'ref': ref}
     for key, row in work['goal'].items():
         goal = goals.get(key, {})
-        goals[key] = {**goal, 'id': key, **({'parent_goal_id': row['parent']} if 'parent' in row else {}),
+        parent = {'parent_goal_id': row['parent']} if key not in goals and 'parent' in row else {}
+        goals[key] = {**goal, 'id': key, **parent,
                       'agent_update': row}
     for key, row in work['capability'].items():
         node = nodes.get(key, {'id': key, 'capability_ref': key,
                                'config': {} if decision else {'goal': row['summary']}})
-        nodes[key] = {**node, 'depends_on': row.get('depends_on', node.get('depends_on', [])),
-                      'parent_id': row.get('parent', node.get('parent_id', '')), 'agent_update': row}
+        relations = {} if key in nodes else {'depends_on': row.get('depends_on', []),
+                                              'parent_id': row.get('parent', '')}
+        nodes[key] = {**node, **relations, 'agent_update': row}
+    by_capability, linked_nodes = defaultdict(list), defaultdict(list)
+    for key, node in nodes.items():
+        by_capability[node['capability_ref']].append(key)
+        for goal_id in node.get('agent_update', {}).get('goal_refs', []):
+            linked_nodes[goal_id].append(key)
     for goal_id, goal in goals.items():
-        update = goal.get('agent_update', {})
-        refs = set(update.get('capability_refs', []))
-        linked = [key for key, node in nodes.items()
-                  if key in refs or node['capability_ref'] in refs
-                  or goal_id in node.get('agent_update', {}).get('goal_refs', [])]
+        linked = linked_nodes[goal_id] + [
+            key for ref in goal.get('agent_update', {}).get('capability_refs', [])
+            for key in by_capability.get(ref, [ref]) if key in nodes]
         if linked:
             goal['task_refs'] = list(dict.fromkeys([*goal.get('task_refs', []), *linked]))
 
     archives = run_state.get('archived_nodes', {})
     related_nodes, related_goals = set(nodes), set(goals)
+    attention_goals = related_goals
     details = related_nodes
     capabilities = {row['capability_ref'] for row in nodes.values()}
     selected_work = {}
@@ -737,7 +760,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
             row = work['work'][key]
             selected_work[key] = row
             goal_refs = set(row.get('goal_refs', [])) & goals.keys()
-            if decision and row.get('capability_refs'):
+            if row.get('capability_refs'):
                 work_goals.update(goal_refs)
             else:
                 scopes.extend(f'goal:{ref}' for ref in sorted(goal_refs))
@@ -745,9 +768,12 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
                 scopes.append(f'capability:{ref}')
                 if ref in nodes or ref in archives:
                     scopes.append(f'node:{ref}')
+        if not scopes:
+            raise ValueError('Work focus has no current goal or capability')
         selection = select_scope({'nodes': list(nodes.values())}, {'goals': list(goals.values())},
-                                 scopes, archived=archives)
+                                 scopes, archived=archives, local=True)
         details = selection[0]
+        attention_goals = selection[3] - {'root'} if 'goal:root' not in scopes else selection[3]
         related_nodes = feedback_nodes(selection, scopes)
         parents = {key: {row['parent_goal_id']} for key, row in goals.items()
                    if row.get('parent_goal_id') in goals}
@@ -755,19 +781,20 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         capabilities = selection[5] | {nodes[key]['capability_ref'] for key in related_nodes if key in nodes}
     caps = capabilities | related_nodes
     show_detail = detail in {'full', 'focused'}
+    current_only = detail != 'full'
+
     def relevant(rows):
-        if decision and focus:
-            return {key: row for key, row in rows.items() if (
-                caps.intersection(row['capability_refs']) if row.get('capability_refs')
-                else not row.get('goal_refs') or related_goals.intersection(row['goal_refs']))}
-        return {key: row for key, row in rows.items()
-                if not focus or not (row.get('capability_refs') or row.get('goal_refs'))
-                or caps.intersection(row.get('capability_refs', []))
-                or related_goals.intersection(row.get('goal_refs', []))}
+        if not focus:
+            return rows
+        return {key: row for key, row in rows.items() if (
+            bool(caps.intersection(set(row.get('capability_refs', [])) | row.get('applies_to', {}).keys()))
+            if row.get('capability_refs') or row.get('applies_to')
+            else not row.get('goal_refs') or bool(attention_goals.intersection(row['goal_refs']))
+            or (row['goal_refs'] == ['root'] and row.get('decision_relevant') is True))}
 
     source = store.root / project / run
     feedback = (TaskFeedback(store, project, run).recorded_context(related_nodes if focus else None)
-                if formal and not decision else {})
+                if formal and not current_only else {})
     skills = {row['skill_id'] + '@' + row['version']: row for row in SkillRegistry(source / 'skills').index()
               if row['scope'] == 'PROJECT' and row['project_id'] == project
               and (not focus or caps.intersection(row['capability_contract_refs']))}
@@ -789,7 +816,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
     archived_nodes = {}
     archived_source = source / 'run_state.json'
     for key, entries in archives.items():
-        if not entries or focus and key not in related_nodes:
+        if not entries or (current_only and f'node:{key}' not in focus and f'archive:{key}' not in focus):
             continue
         last = entries[-1]
         archived_nodes[key] = {
@@ -804,48 +831,101 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         for row in archived_nodes.values():
             row['ref'] = reference
     def describe_goal(goal):
-        if show_detail:
+        if detail == 'full':
             return goal
-        row = _fields(goal, 'id', 'goal', 'parent_goal_id', 'requirement_refs', 'task_refs')
+        if show_detail and goal['id'] in attention_goals:
+            return {**goal, **({'task_refs': [key for key in goal['task_refs'] if key in related_nodes]}
+                               if 'task_refs' in goal else {})}
+        row = _fields(goal, 'id', 'goal', 'parent_goal_id', 'requirement_refs')
         if update := goal.get('agent_update'):
             row['agent_update'] = _fields(update, 'summary', 'status', 'ref')
             if row.get('goal') == update['summary']:
                 row.pop('goal')
         return row
 
+    workspace = Path(config['inputs_and_workspace']['workspace']).resolve()
+    implementation_states, live_hashes = {}, {}
+    for key in related_nodes & nodes.keys() if focus and show_detail else ():
+        expected = nodes[key].get('agent_update', {}).get('implementation_identities', {})
+        if not expected:
+            continue
+        for name in expected.keys() - live_hashes.keys():
+            try:
+                with workspace_resource_path(workspace, name).open('rb') as stream:
+                    live_hashes[name] = file_digest(stream, 'sha256').hexdigest()
+            except (OSError, ValueError):
+                live_hashes[name] = None
+        implementation_states[key] = ('digest_verified' if all(live_hashes[name] == digest
+                                      for name, digest in expected.items()) else 'implementation_changed')
+
     def describe_node(key, node):
-        if not show_detail:
+        if detail in {'overview', 'brief'}:
             row = _project_navigation_node(node)
         elif key in details:
             row = _contract(node)
             row['entry'] = _fields(node['config'], 'entrypoint', 'invocation_id', 'pytest_args', 'component_ref')
         else:
-            row = _summary(node)
+            row = _fields(node, 'id', 'capability_ref', 'kind', 'parent_id', 'input_ports', 'output_ports')
+            row['config'] = _fields(node['config'], 'goal', 'executor_ref', 'component_ref',
+                                    'entrypoint', 'output_paths', 'package_identity')
         row['execution_status'] = run_state.get('nodes', {}).get(key, {}).get('status')
-        if decision and (update := node.get('agent_update')):
-            row['agent_update'] = {field: value for field, value in update.items() if field not in {'parent', 'depends_on'}}
+        if update := node.get('agent_update'):
+            if detail == 'full' or (show_detail and key in details):
+                row['agent_update'] = {field: value for field, value in update.items()
+                                       if field not in {'parent', 'depends_on'}}
+            else:
+                row['agent_update'] = _fields(update, 'summary', 'status', 'revision', 'ports',
+                                              'entrypoint', 'files', 'limits', 'evidence', 'ref',
+                                              'implementation_identities', 'evidence_refs', 'acceptance_authority')
+            if row['config'].get('goal') == update['summary']:
+                row['config'].pop('goal')
+            if key in implementation_states:
+                row['implementation_state'] = implementation_states[key]
         return row
 
-    current_only = decision or (detail == 'overview' and not resources)
     visible_work = selected_work or relevant(work['work'])
     if current_only and not selected_work:
         visible_work = {key: row for key, row in visible_work.items() if row.get('status') != 'done'}
     visible_feedback = relevant(work['feedback'])
     if current_only:
         revisions = {key: row.get('revision') for key, row in work['capability'].items()
-                     if row.get('status') != 'retired'}
+                     if row.get('status') != 'retired' and implementation_states.get(key) != 'implementation_changed'}
+        if not focus:
+            active_caps = {ref for row in visible_work.values() for ref in row.get('capability_refs', [])}
+            active_goals = {ref for row in visible_work.values() for ref in row.get('goal_refs', [])} - {'root'}
+            visible_feedback = {key: row for key, row in visible_feedback.items()
+                                if row.get('decision_relevant') or
+                                (active_caps.intersection(set(row.get('capability_refs', [])) | row.get('applies_to', {}).keys())
+                                 if row.get('capability_refs') or row.get('applies_to')
+                                 else not row.get('goal_refs') or active_goals.intersection(row['goal_refs']))}
         visible_feedback = {key: row for key, row in visible_feedback.items()
-                            if row.get('status') != 'done' and all(
+                            if (row.get('status') != 'done' or row.get('decision_relevant') is True) and all(
                                 revisions.get(cap) == rev for cap, rev in row.get('applies_to', {}).items())}
+    # Read each established ledger once. An ordinary config cannot introduce
+    # an arbitrary ledger by naming a path in its JSON.
+    formal_ledger = Path(config.get('budget_ledger', source.parents[2] / 'provider-budget.json')) if formal else None
+    ledgers = {}
+    for path in {formal_ledger, configured_ledger_path()} - {None}:
+        if not path.is_file():
+            continue
+        try:
+            ledgers[path] = _read(path, {})
+        except RuntimeError:
+            pending['provider:ledger'] = {'status': 'ledger_unreadable'}
+    for ledger_snapshot in ledgers.values():
+        for row in ledger_snapshot['calls']:
+            if not isinstance(row, dict) or row.get('case_id') != project:
+                continue
+            if (row.get('status') not in TERMINAL_CALL_STATES or row.get('status') == 'INTERRUPTED_UNKNOWN'
+                    or row.get('submission_outcome_unknown')):
+                pending[f"provider:{row.get('run_id')}:{row.get('call_id')}"] = _fields(
+                    row, 'status', 'run_id', 'call_id')
     resource_context = {}
     if resources:
-        # Only committed formal configurations bind a Provider budget ledger.
-        ledger = Path(config.get('budget_ledger', source.parents[2] / 'provider-budget.json')) if formal else None
         resource_feedback = {key: row for key, row in visible_feedback.items()
                              if not focus or row.get('goal_refs') or row.get('capability_refs')}
-        resource_context = _resource_context(visible_work, resource_feedback, config,
-                                             Path(config['inputs_and_workspace']['workspace']).resolve(),
-                                             ledger_path=ledger)
+        resource_context = _resource_context(visible_work, resource_feedback, config, workspace,
+                                             ledger_snapshot=ledgers.get(formal_ledger))
 
     def without_resource_refs(rows):
         return {key: {name: value for name, value in row.items() if name != 'resource_refs'}
@@ -856,10 +936,18 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
                     'constraints': config.get('resource_and_effect_limits', {}),
                     'head': head['ref'] if head else None},
         'requirements': config.get('requirements', {}),
+        **({'obligations': {key: _fields(row, 'verdict', 'goal_id', 'reason')
+                           for key, row in obligations.items()}} if obligations else {}),
+        **({'capability_certificates': {key: cert for key, cert in certificates.items() if key in related_goals}}
+           if certificates else {}),
+        **({'unsettled_execution': pending} if pending else {}),
         'recorded_preferences': preferences,
-        'linked_materials': [_fields(row, 'path', 'sha256', 'task_refs', 'requirement_refs')
-                             for row in config.get('context_documents', []) if row.get('feedback_link') and
-                             (not focus or not row.get('task_refs') or related_nodes.intersection(row['task_refs']))],
+        'linked_materials': _exact_unique([
+            _fields(row, 'path', 'sha256', 'task_refs', 'requirement_refs')
+            for row in config.get('context_documents', []) if row.get('feedback_link') and (
+                not focus or ContextPacker.matches_audience(
+                    row, related_nodes, {key for key, req in config.get('requirements', {}).items()
+                                         if req.get('must')}))]),
         'goals': {key: describe_goal(row) for key, row in goals.items() if key in related_goals},
         'nodes': {key: describe_node(key, row) for key, row in nodes.items() if key in related_nodes},
         **({'archived_nodes': archived_nodes} if archived_nodes else {}),
@@ -870,7 +958,8 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         'feedback': without_resource_refs(visible_feedback),
         **({'resources': resource_context} if resources else {}),
         'historical_feedback': feedback,
-        'skills': {**skills, **relevant(work['skill'])},
+        'skills': {**skills, **{key: (_fields(row, 'id', 'summary', 'status', 'entrypoint', 'revision', 'ref')
+                                     if current_only else row) for key, row in relevant(work['skill']).items()}},
         'historical_audit': historical,
     }
     if decision:
@@ -878,7 +967,6 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         root = state['goals'].get('root', {})
         if root.get('goal') == state['project']['goal']:
             root.pop('goal')
-        state['linked_materials'] = _exact_unique(state['linked_materials'])
         state.pop('historical_feedback')
         state.pop('historical_audit')
         if not any(selector.startswith('archive:') for selector in focus):

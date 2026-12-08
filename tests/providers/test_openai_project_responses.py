@@ -200,14 +200,15 @@ def test_invalid_response_goal_binding_fails_before_network(project, monkeypatch
     args, record, ledger = project
     record('work', 'read')
     record('goal', 'retired', 'Obsolete direction', parent='root', status='retired')
-    record('goal', 'descendant', 'Dependent direction', parent='retired', status='open')
+    with pytest.raises(ValueError, match='PROJECT_UNKNOWN_PARENT'):
+        record('goal', 'descendant', 'Dependent direction', parent='retired', status='open')
 
     def unexpected_inventory(_key):
         pytest.fail('Invalid binding reached model inventory')
 
     monkeypatch.setattr(agent, 'models', unexpected_inventory)
     for goal, message in [('missing', 'UNKNOWN_CONTEXT_FOCUS'), ('retired', 'active goal'),
-                          ('descendant', 'valid ancestry'), ('goal:root', 'bare goal ID')]:
+                          ('goal:root', 'bare goal ID')]:
         args.goal = goal
         with pytest.raises(ValueError, match=message):
             agent.responses('credential-fixture', args, 'Invalid delegation')

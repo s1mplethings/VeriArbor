@@ -17,7 +17,7 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 `status` 给出项目概览。已知局部可直接用 `--focus node:<ID>`、`goal:<ID>`、`capability:<ID>`、`requirement:<ID>` 或 `work:<ID>`，只需方向时加 `--brief`。已知工作 ID 时，`work:<ID>` 同时取得该工作及当前相关目标、能力与反馈。仅需找范围时先返回目标、工作和能力索引所需字段。已经确定需要项目全局关系或完整内容时，用 `--full` 直接取得当前状态。相关条件可通过重复 `--focus` 在一次查询取得。可用 `--output <新文件>` 将完整 JSON 留在本地，并按字段、引用或源码行段读取。已有快照可用同范围和同明细层的 `--since <文件>`，需要某个已引用原件时用 `--evidence <Store 相对路径> <SHA-256>`。普通概要与简版展示目标和能力导航信息。完整记录由聚焦细节、全量或引用原件提供。只读查询无需生成项目文档。查询退役能力可用 `--focus archive:<ID>`。输出标记其历史状态和原件，可用于回查经验。
 
 普通 `status --full --evidence <路径> <SHA-256>` 也可读取已被修订的本项目记录。
-默认概览保留进行中的工作与当前可用成果。已结案 Work、已解决反馈和已失效的版本反馈可通过聚焦或全量查询回查。已知 Work ID 时可用 `status --focus work:<ID> --brief` 快速定位。
+默认概览保留进行中的工作、能力接口及项目范围内或活动 Work 适用的反馈。聚焦详情展开选中的对象，直接依赖和消费者以接口、版本、限制与来源呈现。上层目标提供必要义务和摘要。历史反馈及已失效的版本反馈可通过 `--full` 和原件引用回查。已结案 Work 可直接聚焦。
 已授权的 OpenAI 调用可用 `veriarbor-openai responses --project <ID> --config <配置> --goal <目标 ID>` 绑定本次委派目标。
 另提供模型和最大输出参数，stdin 写当前任务及有用观察。用 `--focus` 另选注意力，
 每个新决策读取当前目标及相关状态。单次请求结束后，由调用 Agent 判断是否再次委派。
@@ -44,11 +44,11 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 veriarbor-codex --config project.json --task task.md --goal root --until <带时区的截止时间> --evidence events.jsonl
 ```
 
-入口在同一项目、Run 和线程中维持绑定，原生续行与压缩后的恢复都读取当前目标。
+入口在同一项目和 Run 中维持绑定，原生续行与压缩后的恢复都读取当前目标。
 新的客户端会话可在仍有效的授权内用同一配置和目标重新启动。Agent 可用精确 JSON
 请求下一回合并改变注意力，例如
 `{"veriarbor":"continue","focus":["goal:source-review","node:video-evidence"]}`。
-`compact_continue` 先请求原生压缩并等待完成。每个原生回合只接续一次。
+`compact_continue` 先请求原生压缩并等待完成。`rebase_continue` 在绑定目标下创建独立原生线程，传入原始任务、当前聚焦状态和未完成义务。项目、Head、权限与截止时间继续沿用。先结算活动工具、外部效果和子 Agent，再在自然回合边界请求。日志记录新旧线程、状态身份及实际完成事件。每个原生回合只接续一次。
 
 准备停止时，以精确 JSON 给出整体判断，`evidence` 提供至少一个工作区相对文件路径。
 入口在事件中记录所引用文件的哈希。以下示例中的 `requirements` 填写适用的
@@ -67,11 +67,13 @@ veriarbor-codex --config project.json --task task.md --goal root --until <带时
 未提供 `--goal` 的启动沿用旧的显式续行方式。未接入该入口的普通 Codex 会话可
 按本指南接续工作，其结束仍由自身 Runtime 管理。事件文件应保存在本地。
 
-同一事项沿用 `kind` 和 `id`。Work 仅接受 `id`、`kind`、`goal_refs`、`capability_refs`、`status`、`revision` 和 `base_ref`，并且至少链接一个目标或能力。成果、缺口及方法写入相应目标、能力或反馈。旧 Work 的历史内容可用 `status --full --evidence <path> <sha256>` 回查。要修改共享记录，可把当前记录的 `ref` 作为 `base_ref` 一并提交。`base_ref: null` 表示仅在该 ID 尚不存在时创建。发生 `PROJECT_WORK_BASE_CHANGED` 时读新版本再决定修改，原请求的精确重试仍复用收据。旧调用可省略 `base_ref`，并继续使用原有无条件写入语义。
+同一事项沿用 `kind` 和 `id`。Work 仅接受 `id`、`kind`、`goal_refs`、`capability_refs`、`status`、`revision` 和 `base_ref`，并且至少链接一个目标或能力。成果、缺口及方法写入相应目标、能力或反馈。旧 Work 的历史内容可用 `status --full --evidence <path> <sha256>` 回查。更改目标或能力的结构、版本及退役状态时，提交当前记录的 `ref` 作为 `base_ref`。`base_ref: null` 表示仅在该 ID 尚不存在时创建。发生 `PROJECT_WORK_BASE_CHANGED` 时读新版本再决定修改，原请求的精确重试仍复用收据。新增关系须指向本项目中已存在的对象。正式结构沿用严格提交入口。
 
-能力和反馈可用 `revision` 标识成果版本。换版本时重新声明适用的入口、端口、成果文件和状态。反馈的 `applies_to` 可将能力 ID 映射到确切 `revision`。不再匹配的反馈退出默认模型输入，普通全量状态或历史引用仍可回读。现有未绑定版本的长期经验继续按作用范围提供。
+能力和反馈可用 `revision` 标识成果版本。替换实现时使用新版本并重新声明入口、Port、成果文件和状态。能力可用 `limits` 描述适用范围，并用 `evidence` 引用带 SHA-256 的原件。聚焦视图检查已记录的实现身份。普通能力状态表明 Agent 的观察。正式证书由当前验收与证据身份派生。
 
-反馈可用 `observation.kind` 区分 `observed` 和 `hypothesis`。`measurements` 对象、`conditions`、`limitations`、`uncertainty` 和原件 `evidence` 按原字段保存。实测记录的 `evidence` 包含工作区相对路径和 SHA-256。修改结构化观察时需更新对应证据。对已有观察提出新假设时使用独立反馈 ID。原件摘要校验内容身份，解释和适用范围仍需结合任务判断。
+用反馈的 `applies_to` 将能力 ID 映射到确切 `revision`。`done` 反馈通常退出活动视图。仍影响决策的重要反例可设 `decision_relevant: true`，并写明适用条件。根目标级反馈可用此字段明确声明全项目适用。旧版本反馈仍可用全量状态及原件引用读取。
+
+反馈可用 `observation.kind` 区分 `observed` 和 `hypothesis`。`measurements` 对象、`conditions`、`limitations`、`uncertainty` 和原件 `evidence` 按原字段保存。实测记录的 `evidence` 包含工作区相对路径和 SHA-256。新记录将显式提交的证据原件保存于现有 Store，可通过 `evidence_refs` 回读。修改结构化观察时需更新对应证据。对已有观察提出新假设时使用独立反馈 ID。原件摘要校验内容身份，解释和适用范围由 Agent 结合任务判断。
 
 ### 将实际资源用于生产判断
 

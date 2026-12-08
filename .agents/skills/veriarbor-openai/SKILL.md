@@ -41,9 +41,11 @@ when formal evidence is required.
 Read the selected artifact or original observation when you need more detail.
 Historical Work text is available from local `status --full --evidence`.
 Keep measurements and their conditions together.
-Feedback pinned with `applies_to` leaves the default view when a required
-capability revision changes. Before writing shared state, use the current `ref`
-as `base_ref` so an intervening update is reported to the caller.
+Ordinary status and Provider decisions use the same feedback applicability.
+Focused dependencies expose their interface, revision, limits and evidence.
+Feedback pinned with `applies_to` follows the applicable capability revision.
+Use `decision_relevant` for a resolved observation whose counterexample remains
+necessary. Before revising shared structure, use the current `ref` as `base_ref`.
 
 ## Bounded text Responses
 

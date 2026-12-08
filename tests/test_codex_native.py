@@ -204,3 +204,61 @@ def test_only_initial_scope_can_use_explicitly_uninitialized_config(monkeypatch,
     assert native.project_scope(config, (), deadline) == ("local-example", "first")
     with pytest.raises(RuntimeError, match="project store has not started"):
         native.project_scope(config, ("goal:root",), deadline)
+
+
+@pytest.mark.parametrize("new_thread,pending", [("new", {}), ("ours", {}), ("new", {"provider:one": {}})])
+def test_rebase_uses_settled_goal_and_fresh_thread(monkeypatch, tmp_path, new_thread, pending):
+    binding = {"workspace": str(tmp_path), "project_goal": "Deliver both stages", "constraints": {},
+               "requirements": {"R1": {"must": True}}, "goal": {}, "head": {"sha256": "authorized-head"}}
+    monkeypatch.setattr(native, "goal_binding", lambda *args: (("project", "run"), binding))
+    view = {"project_id": "project", "run_id": "run", "state_identity": "current-state",
+            "state": {"project": binding, "feedback": {"limit": "preserve zero"},
+                      "unsettled_execution": pending}}
+    monkeypatch.setattr(native, "project_scope", lambda *args, **kwargs: view)
+    (tmp_path / "result.txt").write_text("result", encoding="utf-8")
+    stop = json.dumps({"veriarbor": "stop", "outcome": "complete", "reason": "Both stages passed",
+                       "evidence": ["result.txt"], "requirements": ["R1"]})
+
+    class RebaseServer(Server):
+        def turn_end(self, thread, expected=None, *, compact=False):
+            assert thread == ("ours" if len(self.prompts) == 1 else "new")
+            return next(self.finals)
+
+        def start_thread(self, cwd):
+            self.methods.append("thread/start")
+            return new_thread
+
+        def assert_rebase_ready(self):
+            assert len(self.prompts) == 1
+
+    client = RebaseServer(signal("rebase_continue"), stop)
+    deadline = "2026-12-08T18:00:00+08:00"
+    call = lambda: native.continue_task(client, "ours", tmp_path, Path("config.json"),
+                                       "original task", until=deadline, goal="root")
+    if pending or new_thread == "ours":
+        with pytest.raises(RuntimeError, match="settled project execution" if pending else "reused an issued thread"):
+            call()
+        assert client.methods == (["turn/start"] if pending else ["turn/start", "thread/start"])
+    else:
+        assert call() == 0
+        assert client.methods == ["turn/start", "thread/start", "turn/start"]
+        assert all(value in client.prompts[1] for value in
+                   ("original task", "preserve zero", "authorized-head", "R1", deadline))
+
+
+def test_rebase_waits_for_observed_native_delegate_and_process():
+    client = native.AppServer.__new__(native.AppServer)
+    client.open_items, client.open_processes, client.uncertain_calls, client.agents = set(), set(), set(), {}
+    command = {"type": "commandExecution", "id": "exec", "processId": "pty", "status": "completed"}
+    delegate = {"type": "collabAgentToolCall", "id": "spawn", "status": "completed",
+                "receiverThreadIds": ["child"], "agentsStates": {"child": {"status": "running"}}}
+    for item in (command, delegate):
+        client._observe_item("item/completed", "ours", "one", item)
+    with pytest.raises(RuntimeError, match="unsettled"):
+        client.assert_rebase_ready()
+    client._observe_item("item/completed", "ours", "two", {**command, "exitCode": 0})
+    with pytest.raises(RuntimeError, match="unsettled"):
+        client.assert_rebase_ready()
+    client._observe_item("item/completed", "ours", "two",
+                         {**delegate, "agentsStates": {"child": {"status": "completed"}}})
+    client.assert_rebase_ready()

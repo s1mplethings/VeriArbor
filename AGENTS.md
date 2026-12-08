@@ -28,6 +28,8 @@ progress and necessary quality. The Agent adjusts methods based on evidence
 within the existing user requirements and budget authority.
 Use the project goal, current gaps and valid capabilities to choose work. Improve
 how you combine existing capabilities and native Runtime tools as results warrant.
+At settled phase boundaries, use the focused trees, capability interfaces and
+evidence to decide whether the next phase can start in an independent native thread.
 Keep methods worth inheriting in the existing project Work, feedback, capability
 records or Skills. These choices belong to the Agent at the relevant scope.
 Start each new decision from the current Work, constraints and relevant facts.

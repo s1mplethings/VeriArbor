@@ -88,11 +88,14 @@ def test_scoped_resources_use_existing_provider_ledger_and_original_artifact(tmp
     ordinary = call("status", *focus)
     assert "resources" not in ordinary["state"]
     assert "resource_refs" not in ordinary["state"]["recorded_results"]["production"]
-    assert reads == []
+    assert reads == [ledger]
+    assert {row["call_id"] for row in ordinary["state"]["unsettled_execution"].values()} == {
+        unresolved["call_id"], unlinked["call_id"],
+    }
 
     scoped = call("status", *focus, "--resources")
     facts = list(scoped["state"]["resources"].values())
-    assert reads == [ledger]
+    assert reads == [ledger, ledger]
     assert len(facts) == 5
     assert not any(row["reference"].get("call_id") == unlinked["call_id"] for row in facts)
     success = next(row for row in facts if row["reference"] == provider_result_ref)

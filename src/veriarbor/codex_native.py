@@ -27,7 +27,11 @@ BOUND_INSTRUCTIONS = """The caller's bound goal is your ongoing objective. The f
 Choose research, tools and delegation yourself within existing permissions and the original deadline.
 Keep the original obligations visible when goals evolve. A local result does not close the bound goal.
 Delegate a named related goal and its evidence to each independent Agent as appropriate.
-Continue or compact_continue as above. For a terminal assessment, return only JSON:
+Use "rebase_continue" with the same focus format to start a fresh thread from the
+project's current trees and original task. At a useful work boundary, save relevant
+capabilities, applicable counterexamples and unfinished work. Settle active tools,
+background processes, delegated Agents and external calls before requesting rebase.
+For a terminal assessment, return only JSON:
 {"veriarbor":"stop","outcome":"complete","reason":"How the goal and its necessary requirements are met","evidence":["workspace-relative-file"],"requirements":["necessary-requirement-id"]}
 Use an empty requirements list when there are no applicable necessary identifiers. For "blocked"
 or "no_viable_path", omit requirements and explain the remaining goal gaps and evidence.
@@ -48,7 +52,8 @@ def intent(text):
         value = json.loads(text)
     except (TypeError, ValueError):
         return None
-    if not isinstance(value, dict) or value.get("veriarbor") not in ("continue", "compact_continue"):
+    if not isinstance(value, dict) or value.get("veriarbor") not in (
+            "continue", "compact_continue", "rebase_continue"):
         return None
     if value.keys() == {"veriarbor", "focus"}:
         focus = value["focus"]
@@ -69,6 +74,11 @@ class AppServer:
         self.messages = queue.Queue()
         self.pending = deque()
         self.settled = set()
+        self.open_items = set()
+        self.open_processes = set()
+        self.uncertain_calls = set()
+        self.agents = {}
+        self.thread_settings = None
         self.number = 0
         Thread(target=self._read, daemon=True).start()
 
@@ -105,6 +115,8 @@ class AppServer:
         self.send({"id": index, "method": method, "params": params})
         while True:
             event = self._next()
+            if "id" in event and event.get("method"):
+                raise RuntimeError(f"Native server needs client interaction: {event['method']}")
             if event.get("id") == index and "method" not in event:
                 if "error" in event:
                     raise RuntimeError(f"{method}: {event['error']}")
@@ -116,6 +128,49 @@ class AppServer:
         self.evidence.write(json.dumps(row, ensure_ascii=False) + "\n")
         self.evidence.flush()
         print(json.dumps(row, ensure_ascii=False), flush=True)
+
+    def start_thread(self, cwd):
+        response = self.call("thread/start", {"cwd": str(cwd)})
+        thread = response["thread"]
+        if thread.get("turns"):
+            raise RuntimeError("Native thread/start returned existing history")
+        settings = {key: response[key] for key in (
+            "cwd", "sandbox", "activePermissionProfile", "approvalPolicy", "approvalsReviewer",
+            "model", "modelProvider", "reasoningEffort", "serviceTier") if key in response}
+        if self.thread_settings is not None and (settings != self.thread_settings or
+                not {"cwd", "sandbox", "approvalPolicy"} <= settings.keys()):
+            raise RuntimeError("Native Runtime settings could not be preserved during rebase")
+        self.thread_settings = settings
+        return thread["id"]
+
+    def assert_rebase_ready(self):
+        unsettled = {key: status for key, status in self.agents.items()
+                     if status not in {"completed", "shutdown"}}
+        if self.open_items or self.open_processes or self.uncertain_calls or unsettled:
+            raise RuntimeError("Native handoff has unsettled tool calls or delegated Agents")
+
+    def _observe_item(self, method, thread, turn, item):
+        kind = item["type"]
+        if kind not in {"commandExecution", "mcpToolCall", "dynamicToolCall", "collabAgentToolCall"}:
+            return
+        key = thread, turn, item["id"]
+        if method == "item/started":
+            self.open_items.add(key)
+            return
+        self.open_items.discard(key)
+        if kind == "commandExecution" and (process := item.get("processId")):
+            if item.get("exitCode") is None and item.get("status") != "declined":
+                self.open_processes.add((thread, process))
+            else:
+                self.open_processes.discard((thread, process))
+        if kind in {"mcpToolCall", "dynamicToolCall", "collabAgentToolCall"} and item.get("status") != "completed":
+            self.uncertain_calls.add(key)
+        if kind == "collabAgentToolCall":
+            states = item.get("agentsStates", {})
+            for child in item.get("receiverThreadIds", ()):
+                self.agents[child] = states.get(child, {}).get("status", "unknown")
+            for child, state in states.items():
+                self.agents[child] = state.get("status", "unknown")
 
     def turn_end(self, thread, expected=None, *, compact=False):
         if (thread, expected) in self.settled:
@@ -142,6 +197,7 @@ class AppServer:
                 continue
             if method in ("item/started", "item/completed") and params.get("turnId") == active:
                 item = params["item"]
+                self._observe_item(method, thread, active, item)
                 if compact and item["type"] == "contextCompaction":
                     if method == "item/started":
                         started_items.add(item["id"])
@@ -163,13 +219,15 @@ class AppServer:
                 return final
 
 
-def project_scope(config, focus, deadline, *, return_view=False):
+def project_scope(config, focus, deadline, *, return_view=False, resources=False):
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("Authorized runtime window elapsed")
     command = [sys.executable, "-X", "utf8", "-m", "veriarbor", "status", "--config", str(config)]
     for selector in focus:
         command.extend(("--focus", selector))
+    if resources:
+        command.append("--resources")
     response = subprocess.run(
         command,
         capture_output=True, text=True, encoding="utf-8", timeout=remaining,
@@ -206,9 +264,13 @@ def goal_binding(config, goal, deadline):
     parent = target.get("parent_goal_id")
     while parent and parent not in seen and parent in state["goals"]:
         ancestor = state["goals"][parent]
+        if ancestor.get("agent_update", {}).get("status") == "retired":
+            raise RuntimeError("Bound goal has a retired ancestor")
         parents.append({key: ancestor[key] for key in ("id", "goal", "requirement_refs") if key in ancestor})
         seen.add(parent)
         parent = ancestor.get("parent_goal_id")
+    if parent:
+        raise RuntimeError("Bound goal has invalid ancestry")
     description = {key: target[key] for key in ("goal", "requirement_refs", "parent_goal_id") if key in target}
     if update := target.get("agent_update"):
         description["agent_update"] = {key: update[key] for key in ("summary", "reason", "status", "ref")
@@ -218,6 +280,7 @@ def goal_binding(config, goal, deadline):
         "goal": description,
         "ancestors": parents, "requirements": requirements,
         "constraints": state["project"]["constraints"], "workspace": state["project"]["workspace"],
+        "head": state["project"]["head"],
     }
 
 
@@ -268,11 +331,31 @@ def refresh_binding(config, goal, deadline, scope, original):
     if current_scope != scope or any(binding[key] != original[key]
                                       for key in ("workspace", "project_goal", "requirements", "constraints")):
         raise RuntimeError("Bound project identity or obligations changed during continuation")
+    if binding.get("head") != original.get("head"):
+        raise RuntimeError("Bound Project Head changed during continuation")
+    if binding["goal"].get("agent_update", {}).get("status") == "retired":
+        raise RuntimeError("Bound goal was retired during continuation")
     return binding
+
+
+def rebase_context(config, focus, deadline, scope, binding):
+    view = project_scope(config, focus, deadline, return_view=True, resources=True)
+    if (view["project_id"], view["run_id"]) != scope:
+        raise RuntimeError("Project scope changed during rebase")
+    state = view["state"]
+    project = state["project"]
+    if (project["workspace"], project["head"], project["constraints"]) != (
+            binding["workspace"], binding["head"], binding["constraints"]):
+        raise RuntimeError("Project authorization or Head changed during rebase")
+    if state.get("unsettled_execution"):
+        raise RuntimeError("Rebase requires settled project execution and Provider effects")
+    return view
 
 
 def continue_task(server, thread, cwd, config, original_task, *, until=None, goal=None):
     issued_turns = set()
+    issued_threads = {thread}
+    rebase_from = None
     original = None
     binding = None
     reassessed = False
@@ -305,6 +388,10 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
             raise RuntimeError("Native App Server reused an issued turn ID")
         issued_turns.add(turn)
         final = server.turn_end(thread, turn)
+        if rebase_from is not None:
+            server.log("native_rebase_completed", thread=thread, previous_thread=rebase_from,
+                       turn=turn, project=scope[0], run=scope[1], goal=goal)
+            rebase_from = None
         request = intent(final)
         if goal is not None:
             binding = refresh_binding(config, goal, server.deadline, scope, original)
@@ -328,6 +415,29 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
             continue
         reassessed = False
         action, focus = request
+        if action == "rebase_continue":
+            if binding is None:
+                raise RuntimeError("rebase_continue requires an authorized bound goal")
+            server.assert_rebase_ready()
+            rebase_context(config, focus, server.deadline, scope, binding)
+            previous = thread
+            thread = server.start_thread(cwd)
+            if thread in issued_threads:
+                raise RuntimeError("Native App Server reused an issued thread ID")
+            issued_threads.add(thread)
+            binding = refresh_binding(config, goal, server.deadline, scope, original)
+            view = rebase_context(config, focus, server.deadline, scope, binding)
+            rebase_from = previous
+            server.log("native_rebase_started", thread=thread, previous_thread=previous, previous_turn=turn,
+                       project=scope[0], run=scope[1], goal=goal, focus=focus, head=binding["head"],
+                       deadline=until, context_identity=view["state_identity"],
+                       task_sha256=hashlib.sha256(original_task.encode("utf-8")).hexdigest())
+            prompt = ("Resume this authorized task at the settled phase boundary. Use the current focused "
+                      "project state below to identify remaining work and reuse the existing results. "
+                      "The original task describes the whole assignment.\n\n"
+                      f"{original_task}\n\n{instructions}\n\nProject config: {config}\n\n"
+                      f"Current project context: {json.dumps(view, ensure_ascii=False)}")
+            continue
         project, run = project_scope(config, focus, server.deadline)
         if scope != (project, run):
             raise RuntimeError("Project scope changed during continuation")
@@ -372,8 +482,10 @@ def main(argv=None):
             try:
                 server.call("initialize", {"clientInfo": {"name": "veriarbor-native", "version": "1"}})
                 server.send({"method": "initialized"})
-                thread = server.call("thread/start", {"cwd": str(cwd)})["thread"]["id"]
-                server.log("started", thread=thread, project=project["project_id"], deadline=args.until)
+                thread = server.start_thread(cwd)
+                server.log("started", thread=thread, project=project["project_id"], deadline=args.until,
+                           model=server.thread_settings.get("model"),
+                           reasoning=server.thread_settings.get("reasoningEffort"))
                 return continue_task(server, thread, cwd, config, task, until=args.until, goal=args.goal)
             except KeyboardInterrupt:
                 server.log("stopped", reason="client interrupted", goal=args.goal, outcome="interrupted")

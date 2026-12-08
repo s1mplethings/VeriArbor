@@ -28,18 +28,22 @@ resources. See the [project growth model](VERI_GROWTH_MODEL.md).
 
 ### Current context for ordinary model decisions
 
-The trees, Work, feedback and receipts are lasting project state. A decision is
-a temporary projection of the attached goal, current requirements, constraints,
-activity pointers, capability interfaces and applicable feedback plus caller-selected
-observations.
+The trees, Work, feedback and receipts are lasting project state. The Active
+Crown is their dynamic ordinary decision view. A focus selects detailed nodes and
+goals. Direct dependencies, consumers and organization neighbours contribute
+interface summaries. Goal ancestors provide orientation and obligations without
+expanding sibling feedback. The stable trees serve as the Trunk. FileRunStore
+retains revisions, evidence and observations as the Cold Archive.
 Use existing focus relationships and references to recover original evidence.
 Local roles may select their methods and publish scoped feedback directly for
 peer consumption. A coordinator can expand the same project view when an
 interface, counterexample or resource conflict affects the overall result.
 
 The ordinary OpenAI adapter resolves the existing project configuration and Head
-on each new decision. Its request contains the selected current view. Feedback
-marked `done` remains in the Store for lookup and exits the default input. During a
+on each new decision. Its request uses the same scope and feedback applicability
+as ordinary status. `done` feedback exits the current view unless explicitly
+retained with `decision_relevant`. Retained findings still respect capability
+revision and audience. During a
 pending function exchange, the caller retains the original input and all replayable
 Responses output items, including opaque encrypted reasoning, then appends the
 results for the exact call IDs. The next decision starts with fresh input. The
@@ -49,21 +53,26 @@ retains its per-role ContextPacker, wire preflight and independent acceptance.
 Codex and hosted Agents own their session input and history. Project feedback is
 available to independent Responses peers on their next request.
 
-Use the stable kind and ID to revise one ordinary record. An optional
-`base_ref` compares the exact current record under the existing project writer
-lock. Exact retries reuse their receipt. A capability revision starts with its
-own artifacts, ports and status. Decision views omit feedback pinned to a
-different capability revision and keep the original citation available. An
-explicit observation carries its source digest, measurements, conditions and
-uncertainty as supplied. Hypotheses that challenge it use a distinct identity.
-Source identity authenticates the evidence bytes. Authority to interpret them
-and to grant formal acceptance remains with the existing owners.
+Use the stable kind and ID to revise one ordinary record. The project writer
+checks references, cycles and live consumers before accepting a structural change.
+Structural revisions require the current `base_ref`. The same lock compares
+supplied bases for other updates. Exact retries reuse their receipt. A capability
+revision declares its own artifacts, ports and status. A scoped read checks recorded
+implementation hashes when determining feedback applicability. Explicit observations
+preserve evidence bytes, measurements, conditions and uncertainty. Hypotheses
+that challenge observations use a distinct identity. Ordinary capability records
+carry Agent qualifications. Formal certificates derive from current authenticated
+acceptance, checker and subject identities through the existing certificate adapter.
 
 Work-focused decisions resolve the selected activity pointer to linked goals and
 capabilities. For Codex CLI, optional goal binding is a launch parameter of the
 existing native thread. It remains fixed as attention changes, reuses current
-status and native continuation, and leaves tool procedure to the Agent. An
-Agent disposition and its cited file hashes are ordinary run evidence.
+status and native continuation, and leaves tool procedure to the Agent. At a settled
+boundary, `rebase_continue` starts an independent native thread with the original
+task and current focused projection. The launcher holds the same Run, Head,
+goal, authorization and absolute deadline. Observed native tools and recorded
+Provider and formal effects must be settled. An Agent disposition and its cited
+file hashes are ordinary run evidence.
 GoalAcceptance and the Checker retain their existing authority.
 The wire projection folds exact structural duplication and keeps different
 records, conditions and provenance independently visible. The full local view

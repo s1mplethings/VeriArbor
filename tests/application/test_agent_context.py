@@ -240,6 +240,7 @@ def test_ordinary_navigation_reuses_current_records_without_repeating_capability
     store = FileRunStore(tmp_path / 'store')
     workspace = tmp_path / 'workspace'
     workspace.mkdir()
+    (workspace / 'reader.py').write_text('def read(): return 1\n', encoding='utf-8')
     config = {'project_id': 'fixture', 'root_goal': 'Keep source evidence',
               'inputs_and_workspace': {'workspace': str(workspace)}}
     capability = {'id': 'source-reader', 'kind': 'capability', 'summary': 'Read source evidence',
@@ -263,10 +264,12 @@ def test_ordinary_navigation_reuses_current_records_without_repeating_capability
     assert node['config'] == {}
     assert node['agent_update'] == {
         'summary': capability['summary'], 'entrypoint': capability['entrypoint'],
-        'status': capability['status'], 'ref': ref,
+        'status': capability['status'], 'files': capability['files'], 'ref': ref,
+        'acceptance_authority': False, 'implementation_identities': node['agent_update']['implementation_identities'],
     }
     assert base['state']['recorded_results']['read-next']['capability_refs'] == ['source-reader']
     focused = view('focused', ['node:source-reader'])
+    assert focused['state']['nodes']['source-reader']['implementation_state'] == 'digest_verified'
     assert focused['state']['nodes']['source-reader']['agent_update']['reason'] == capability['reason']
     assert view('full')['state']['nodes']['source-reader']['agent_update']['files'] == capability['files']
     assert b'Only for visible input' in store.read_reference_bytes(ref, within=store.root / 'fixture')

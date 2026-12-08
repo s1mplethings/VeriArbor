@@ -552,7 +552,7 @@ def _validate_resource_refs(store, workspace, refs):
             raise ValueError('resource reference must identify a Provider call or a runtime artifact')
 
 
-def _validate_observation(workspace, observation):
+def _observation_evidence(observation):
     if (not isinstance(observation, dict)
             or observation.keys() - {'kind', 'measurements', 'conditions', 'limitations', 'uncertainty', 'evidence'}
             or observation.get('kind') not in ('observed', 'hypothesis')):
@@ -568,16 +568,175 @@ def _validate_observation(workspace, observation):
     evidence = observation.get('evidence', [])
     if not isinstance(evidence, list) or observation['kind'] == 'observed' and not evidence:
         raise ValueError('observed results require at least one workspace evidence reference')
-    from hashlib import file_digest
-
     for ref in evidence:
         if (not isinstance(ref, dict) or set(ref) != {'path', 'sha256'}
-                or not isinstance(ref['path'], str) or not isinstance(ref['sha256'], str)):
+                or not isinstance(ref['path'], str) or not isinstance(ref['sha256'], str)
+                or len(ref['sha256']) != 64 or any(char not in '0123456789abcdef' for char in ref['sha256'])):
             raise ValueError('invalid observation evidence reference')
-        path = workspace_resource_path(workspace, ref['path'])
-        with path.open('rb') as stream:
-            if file_digest(stream, 'sha256').hexdigest() != ref['sha256']:
-                raise ValueError('OBSERVATION_EVIDENCE_CHANGED')
+    return evidence
+
+
+def current_project_record(previous, row, reference):
+    # Status updates may carry forward a subject, but a new revision does not inherit old artifacts.
+    inherited = {} if row['kind'] == 'work' and 'summary' not in row else previous.copy()
+    if 'revision' in row and row['revision'] != previous.get('revision'):
+        for key in ('entrypoint', 'ports', 'files', 'resource_refs', 'observation', 'observation_ref',
+                    'observation_summary', 'reason', 'status', 'limits', 'evidence', 'evidence_refs',
+                    'implementation_identities'):
+            inherited.pop(key, None)
+    if 'reason' not in row and 'summary' in row and row['summary'] != previous.get('summary'):
+        inherited.pop('reason', None)
+    if 'observation' in row:
+        inherited.pop('observation_ref', None)
+        inherited.pop('observation_summary', None)
+    elif 'observation' in inherited:
+        inherited.setdefault('observation_ref', previous['ref'])
+        original_summary = previous.get('observation_summary', previous['summary'])
+        if row['summary'] != original_summary:
+            inherited['observation_summary'] = original_summary
+        else:
+            inherited.pop('observation_summary', None)
+    current = {**inherited, **row, 'ref': reference}
+    if 'implementation_identities' in row:
+        paths = set(current.get('files', [])) | {current.get('entrypoint')}
+        identities = {**inherited.get('implementation_identities', {}), **row['implementation_identities']}
+        current['implementation_identities'] = {name: digest for name, digest in identities.items() if name in paths}
+    if current['kind'] == 'capability' and current.get('status') == 'retired':
+        for key in ('entrypoint', 'ports', 'files', 'implementation_identities'):
+            current.pop(key, None)
+    for key in ('goal_refs', 'capability_refs', 'depends_on', 'files'):
+        if key in current:
+            current[key] = list(dict.fromkeys(current[key]))
+    return current
+
+
+def _check_project_structure(store, project_id, run_id, workspace, history, work, reference):
+    """Check the proposed effective record against this project's current structure."""
+    head = store.project_head(project_id)
+    if head and head['run_id'] != run_id:
+        raise ValueError('PROJECT_WORK_RUN_CHANGED')
+    capabilities, goals = {}, {'root': {}}
+    formal_nodes, formal_goals = {}, {}
+    if (store.root / project_id / run_id / 'goal-config.json').is_file():
+        from cgkn.runtime.node_authority import ExecutionAuthority
+
+        committed = ExecutionAuthority(store, project_id, run_id).committed_tree()
+        if committed:
+            formal_nodes = {row['id']: row for row in committed['tree']['nodes']}
+        saved = store.load_document(project_id, run_id, 'goal_acceptance.json', {}) or {}
+        plan = next(reversed(saved.get('plans', [])), {})
+        formal_goals = {row['id']: row for row in plan.get('goals', [])}
+        goals.update({key: {'parent': row.get('parent_goal_id'), 'capability_refs': row.get('task_refs', [])}
+                      for key, row in formal_goals.items()})
+        capabilities.update({key: {'parent': row.get('parent_id'), 'depends_on': row.get('depends_on', [])}
+                             for key, row in formal_nodes.items()})
+    aliases = {row['capability_ref'] for row in formal_nodes.values()}
+    groups = {'goal': goals, 'capability': capabilities}
+    kind, key = work['kind'], work['id']
+    # Use exactly the same revision semantics as the read projection.
+    previous = {}
+    for entry in history:
+        payload = entry['value']['payload']
+        if payload['kind'] != 'PROJECT_WORK':
+            continue
+        row = payload['work']
+        if row['kind'] in groups:
+            group = groups[row['kind']]
+            if row['kind'] == 'capability' and row['id'] in formal_nodes:
+                row = {k: v for k, v in row.items() if k not in {'parent', 'depends_on', 'status'}}
+            if row['kind'] == 'goal' and row['id'] in formal_goals:
+                row = {k: v for k, v in row.items() if k not in {'parent', 'status'}}
+            group[row['id']] = current_project_record(group.get(row['id'], {}), row, entry['reference'])
+        elif (row['kind'], row['id']) == (kind, key):
+            previous = current_project_record(previous, row, entry['reference'])
+    group = groups.get(kind)
+    if group is not None:
+        previous = group.get(key, {})
+    candidate = current_project_record(previous, work, reference)
+
+    def changed(field):
+        return candidate.get(field) != previous.get(field)
+
+    structural = {'parent', 'depends_on', 'goal_refs', 'capability_refs', 'revision',
+                  'entrypoint', 'ports', 'files', 'limits', 'evidence', 'implementation_identities'}
+    retirement = changed('status') and 'retired' in {candidate.get('status'), previous.get('status')}
+    if group is not None and previous.get('ref') and (retirement or any(changed(f) for f in structural)):
+        if reference != previous['ref']:
+            raise ValueError('PROJECT_STRUCTURE_BASE_REQUIRED: cite the current record')
+    if ((key in formal_nodes and kind == 'capability' and (retirement or {'parent', 'depends_on'} & work.keys()))
+            or (key in formal_goals and kind == 'goal' and (retirement or 'parent' in work))):
+        raise ValueError('PROJECT_FORMAL_STRUCTURE_REQUIRES_AUTHORITY')
+    if kind == 'goal' and key == 'root' and candidate.get('parent'):
+        raise ValueError('PROJECT_ROOT_HAS_NO_PARENT')
+
+    known_goals = {name for name, row in goals.items() if row.get('status') != 'retired'}
+    known_caps = {name for name, row in capabilities.items() if row.get('status') != 'retired'}
+    for field, known in (('goal_refs', known_goals), ('capability_refs', known_caps | aliases),
+                         ('depends_on', known_caps), ('applies_to', known_caps)):
+        introduced = set(candidate.get(field, ())) - set(previous.get(field, ()))
+        if introduced - known:
+            raise ValueError(f'PROJECT_UNKNOWN_REFERENCE: {field}: {sorted(introduced - known)}')
+    if changed('applies_to') and kind == 'feedback':
+        for cap, rev in candidate.get('applies_to', {}).items():
+            if not rev or capabilities.get(cap, {}).get('revision') != rev:
+                raise ValueError(f'PROJECT_FEEDBACK_REVISION_NOT_CURRENT: {cap}')
+    if ('parent' in work and kind not in groups) or ('depends_on' in work and kind != 'capability'):
+        raise ValueError('PROJECT_RELATION_WRONG_RECORD_KIND')
+    if group is not None:
+        parent = candidate.get('parent')
+        if changed('parent') and parent and parent not in (known_goals if kind == 'goal' else known_caps):
+            raise ValueError('PROJECT_UNKNOWN_PARENT')
+        if retirement and candidate.get('status') == 'retired':
+            dependents = [name for name, row in group.items() if name != key and row.get('status') != 'retired'
+                          and (row.get('parent') == key or key in row.get('depends_on', []))]
+            consumers = goals if kind == 'capability' else capabilities
+            field = 'capability_refs' if kind == 'capability' else 'goal_refs'
+            dependents.extend(name for name, row in consumers.items()
+                              if row.get('status') != 'retired' and key in row.get(field, []))
+            if dependents:
+                raise ValueError(f'PROJECT_STRUCTURE_STILL_REFERENCED: {sorted(set(dependents))}')
+        group[key] = candidate
+        for field in ('parent', 'depends_on'):
+            if not changed(field):
+                continue
+            pending, seen = [key], set()
+            while pending:
+                child = pending.pop()
+                if child in seen:
+                    continue
+                seen.add(child)
+                row = group.get(child, {})
+                links = ([row['parent']] if row.get('parent') else []) if field == 'parent' else row.get(field, [])
+                if key in links:
+                    raise ValueError(f'PROJECT_STRUCTURE_CYCLE: {field}')
+                pending.extend(links)
+    if kind == 'capability':
+        old_identity = previous.get('implementation_identities', {})
+        new_identity = work.get('implementation_identities', {})
+        if (not changed('revision') and previous.get('revision') and any(
+                name in old_identity and old_identity[name] != digest for name, digest in new_identity.items())):
+            raise ValueError('PROJECT_CAPABILITY_NEW_REVISION_REQUIRED')
+        if 'revision' in work and changed('revision') and any(
+            old.get('kind') == kind and old.get('id') == key and old.get('revision') == work['revision']
+            for old in (entry['value']['payload'].get('work', {}) for entry in history)
+        ):
+            raise ValueError('PROJECT_CAPABILITY_REVISION_REUSED')
+        if 'implementation_identities' in work and work['implementation_identities'] != _implementation(workspace, work):
+            raise ValueError('PROJECT_CAPABILITY_IMPLEMENTATION_CHANGED')
+
+
+def _implementation(workspace, record):
+    from hashlib import file_digest
+
+    identities = {}
+    for name in dict.fromkeys([*record.get('files', []), *([record['entrypoint']] if 'entrypoint' in record else [])]):
+        path = workspace_resource_path(workspace, name)
+        if not path.exists():
+            raise ValueError(f'PROJECT_CAPABILITY_PATH_MISSING: {name}')
+        if path.is_file():
+            with path.open('rb') as stream:
+                identities[name] = file_digest(stream, 'sha256').hexdigest()
+    return identities
 
 
 def record_agent_work(store, project_id, run_id, workspace, record):
@@ -588,7 +747,7 @@ def record_agent_work(store, project_id, run_id, workspace, record):
         raise ValueError('project record must be an object')
     allowed = {'id', 'kind', 'summary', 'reason', 'goal_refs', 'capability_refs', 'files',
                'parent', 'depends_on', 'ports', 'entrypoint', 'status', 'revision', 'resource_refs',
-               'base_ref', 'applies_to', 'observation'}
+               'base_ref', 'applies_to', 'observation', 'decision_relevant', 'limits', 'evidence'}
     if record.keys() - allowed:
         raise ValueError('unknown project record fields: ' + ', '.join(sorted(record.keys() - allowed)))
     kind = record.get('kind')
@@ -605,6 +764,8 @@ def record_agent_work(store, project_id, run_id, workspace, record):
             raise ValueError(f'project record requires {key}')
     store._validate_segment(record['id'])
     for key in ('reason', 'parent', 'entrypoint', 'status', 'revision'):
+        if key == 'parent' and record.get(key) is None:
+            continue
         if key in record and (not isinstance(record[key], str) or not record[key].strip()):
             raise ValueError(f'{key} must be a nonempty string')
     statuses = {'open', 'in_progress', 'ready', 'blocked', 'done'}
@@ -637,8 +798,24 @@ def record_agent_work(store, project_id, run_id, workspace, record):
         raise ValueError('feedback applies_to must map capability IDs to revisions')
     if 'observation' in record and kind != 'feedback':
         raise ValueError('project observations belong to feedback')
+    if 'decision_relevant' in record and (kind != 'feedback' or type(record['decision_relevant']) is not bool):
+        raise ValueError('decision_relevant must be a feedback boolean')
+    if {'limits', 'evidence'} & record.keys() and kind != 'capability':
+        raise ValueError('limits and evidence belong to capability records')
+    if 'limits' in record and (not isinstance(record['limits'], list)
+                               or not all(isinstance(item, str) and item.strip() for item in record['limits'])):
+        raise ValueError('capability limits must list nonempty text')
 
     work = {key: value for key, value in record.items() if key != 'base_ref'}
+    evidence = _observation_evidence(record['observation']) if 'observation' in record else []
+    if 'evidence' in record:
+        evidence = _observation_evidence({'kind': 'observed', 'evidence': record['evidence']})
+    archive_refs = [{'path': f"{project_id}/.project/evidence/{ref['sha256']}.blob", 'sha256': ref['sha256']}
+                    for ref in evidence]
+    if 'observation' in record or 'evidence' in record:
+        work['evidence_refs'] = archive_refs
+    if kind == 'capability' and {'files', 'entrypoint'} & record.keys():
+        work['implementation_identities'] = _implementation(workspace, work)
     work.update(run_id=run_id, source='PROJECT_AGENT', acceptance_authority=False)
     payload = {'kind': 'PROJECT_WORK', 'work': work}
     if 'base_ref' in record:
@@ -654,18 +831,25 @@ def record_agent_work(store, project_id, run_id, workspace, record):
             raise ValueError('PROJECT_WORK_BASE_CHANGED: read the current record before revising')
         if current and current['value']['payload']['work'] == work:
             return current['reference']
+        _check_project_structure(store, project_id, run_id, workspace, history, work, base_ref)
         if 'observation' in record:
             observation = record['observation']
-            _validate_observation(workspace, observation)
             if observation['kind'] == 'hypothesis':
                 from itertools import chain
 
                 if current and any(entry['value']['payload']['work'].get('observation', {}).get('kind') == 'observed'
                                    for entry in chain([current], revisions)):
                     raise ValueError('PROJECT_OBSERVATION_REQUIRES_DISTINCT_HYPOTHESIS_ID')
+        if evidence:
+            from hashlib import sha256
+
+            for source_ref, archive_ref in zip(evidence, archive_refs):
+                content = workspace_resource_path(workspace, source_ref['path']).read_bytes()
+                if sha256(content).hexdigest() != source_ref['sha256']:
+                    raise ValueError('OBSERVATION_EVIDENCE_CHANGED')
+                store.immutable_blob(store.root / archive_ref['path'], content)
         return None
 
     # A cited base distinguishes an intentional return to an earlier state from a retry.
     request = 'project-work:' + stable_hash(payload if 'base_ref' in payload else work)
-    return store.append_project_record(project_id, request, payload,
-                                       check=check if 'base_ref' in record or 'observation' in record else None)
+    return store.append_project_record(project_id, request, payload, check=check)
