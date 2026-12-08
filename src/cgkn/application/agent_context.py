@@ -135,7 +135,7 @@ def _exact_unique(rows):
 
 def _current_work(previous, row, reference, *, decision):
     # Status updates may carry forward a subject, but a new revision does not inherit old artifacts.
-    inherited = previous.copy()
+    inherited = {} if row['kind'] == 'work' and 'summary' not in row else previous.copy()
     if 'revision' in row and row['revision'] != previous.get('revision'):
         for key in ('entrypoint', 'ports', 'files', 'resource_refs', 'observation', 'observation_ref',
                     'observation_summary', 'reason', 'status'):
@@ -498,7 +498,8 @@ def project_agent_command(args, parser):
         detail = ('full' if args.full or args.agent_context and not (args.compact or args.focus)
                   else 'brief' if args.brief else 'focused' if args.focus else 'overview')
         value = project_work_context(store, config, run, records, focus=args.focus, detail=detail,
-                                     formal=selected, head=head, resources=args.resources)
+                                     formal=selected, head=head, resources=args.resources,
+                                     historical_work=args.full)
         if args.since:
             value = context_delta(value, args.since)
         if args.evidence:
@@ -667,7 +668,7 @@ def _resource_context(work, feedback, config, workspace, *, ledger_path):
 
 
 def project_work_context(store, config, run, records, *, focus, detail, formal, head,
-                         resources=False, decision=False):
+                         resources=False, decision=False, historical_work=False):
     """Project current structure and recorded facts, without calculating acceptance."""
     from cgkn.state.task_feedback import TaskFeedback
     from veriarbor.skills import SkillRegistry
@@ -862,7 +863,10 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         'goals': {key: describe_goal(row) for key, row in goals.items() if key in related_goals},
         'nodes': {key: describe_node(key, row) for key, row in nodes.items() if key in related_nodes},
         **({'archived_nodes': archived_nodes} if archived_nodes else {}),
-        'recorded_results': without_resource_refs(visible_work),
+        'recorded_results': (without_resource_refs(visible_work) if historical_work else {
+            key: _fields(row, 'id', 'kind', 'goal_refs', 'capability_refs', 'status', 'revision', 'ref')
+            for key, row in visible_work.items()
+        }),
         'feedback': without_resource_refs(visible_feedback),
         **({'resources': resource_context} if resources else {}),
         'historical_feedback': feedback,
@@ -875,13 +879,6 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         if root.get('goal') == state['project']['goal']:
             root.pop('goal')
         state['linked_materials'] = _exact_unique(state['linked_materials'])
-        if selected_work:
-            related_work = {key: _fields(row, 'summary', 'status', 'revision', 'ref')
-                            for key, row in relevant(work['work']).items() if key not in selected_work
-                            and row.get('status') in {'in_progress', 'blocked', 'ready', 'done'}
-                            and (row.get('capability_refs') or row.get('goal_refs'))}
-            if related_work:
-                state['related_work'] = related_work
         state.pop('historical_feedback')
         state.pop('historical_audit')
         if not any(selector.startswith('archive:') for selector in focus):

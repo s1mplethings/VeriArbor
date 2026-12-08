@@ -13,13 +13,22 @@ from time import monotonic
 
 
 INSTRUCTIONS = """You own this task until complete, blocked or stopped. Work normally using native tools.
-At a useful boundary, first save the current facts, remaining work and evidence in an existing
-VeriArbor Work (or create one if needed). End the turn with a final message containing only
-{"veriarbor":"compact_continue","work_id":"the-work-id"} to request native compaction and continuation,
-or {"veriarbor":"continue","work_id":"the-work-id"} to continue without compaction.
-Use a fresh Work revision with an in_progress status for each request. Choose the next work yourself.
+At a useful boundary, record any durable changes in the existing project authorities.
+If work should continue, end the turn with a final message containing only
+{"veriarbor":"compact_continue","focus":["goal:goal-id","capability:capability-id"]} to request
+native compaction and continuation, or use "continue" to continue without compaction.
+Use existing goal, node, capability or Work selectors relevant to the next action.
+Choose the next work yourself, within the original authorization and deadline.
 An ordinary final message, failure or interruption ends automatic continuation.
 No phase signal is needed while working inside an active turn."""
+
+
+def valid_selector(selector):
+    if not isinstance(selector, str):
+        return False
+    kind, _, key = selector.partition(":")
+    return (kind in {"goal", "node", "capability", "work"} and bool(key)
+            and key == key.strip() and not any(ord(char) < 32 for char in key))
 
 
 def intent(text):
@@ -27,12 +36,17 @@ def intent(text):
         value = json.loads(text)
     except (TypeError, ValueError):
         return None
-    if (not isinstance(value, dict) or value.keys() != {"veriarbor", "work_id"}
-            or value["veriarbor"] not in ("continue", "compact_continue")
-            or not isinstance(value["work_id"], str) or not value["work_id"]
-            or any(char in value["work_id"] for char in (":", "\n", "\r"))):
+    if not isinstance(value, dict) or value.get("veriarbor") not in ("continue", "compact_continue"):
         return None
-    return value["veriarbor"], value["work_id"]
+    if value.keys() == {"veriarbor", "focus"}:
+        focus = value["focus"]
+    elif value.keys() == {"veriarbor", "work_id"} and isinstance(value["work_id"], str):
+        focus = [f"work:{value['work_id']}"]
+    else:
+        return None
+    if not isinstance(focus, list) or not focus or not all(map(valid_selector, focus)):
+        return None
+    return value["veriarbor"], tuple(dict.fromkeys(focus))
 
 
 class AppServer:
@@ -42,6 +56,7 @@ class AppServer:
         self.evidence = evidence
         self.messages = queue.Queue()
         self.pending = deque()
+        self.settled = set()
         self.number = 0
         Thread(target=self._read, daemon=True).start()
 
@@ -91,9 +106,12 @@ class AppServer:
         print(json.dumps(row, ensure_ascii=False), flush=True)
 
     def turn_end(self, thread, expected=None, *, compact=False):
+        if (thread, expected) in self.settled:
+            raise RuntimeError("Native App Server reused a settled turn ID")
         final = None
-        compact_item = None
-        completed = False
+        started_items = set()
+        completed_items = set()
+        received_messages = set()
         active = expected
         while True:
             event = self.pending.popleft() if self.pending else self._next()
@@ -103,7 +121,9 @@ class AppServer:
             if params.get("threadId") != thread:
                 continue
             if method == "turn/started" and compact and active is None:
-                active = params["turn"]["id"]
+                candidate = params["turn"]["id"]
+                if (thread, candidate) not in self.settled:
+                    active = candidate
             if method == "thread/tokenUsage/updated" and params.get("turnId") == active:
                 self.log("usage", thread=thread, turn=active, usage=params["tokenUsage"])
             if active is None:
@@ -112,64 +132,86 @@ class AppServer:
                 item = params["item"]
                 if compact and item["type"] == "contextCompaction":
                     if method == "item/started":
-                        compact_item = item["id"]
-                    elif item["id"] == compact_item:
-                        completed = True
-                        self.log("native_compaction_completed", thread=thread, turn=active, item=compact_item)
+                        started_items.add(item["id"])
+                    elif item["id"] in started_items:
+                        completed_items.add(item["id"])
                 if not compact and method == "item/completed" and item["type"] == "agentMessage":
-                    final = item.get("text")
+                    message_id = item["id"]
+                    if message_id not in received_messages and item.get("phase") in (None, "final_answer"):
+                        final = item.get("text")
+                        received_messages.add(message_id)
             if method == "turn/completed" and params["turn"]["id"] == active:
                 status = params["turn"]["status"]
+                self.settled.add((thread, active))
                 self.log("turn_completed", thread=thread, turn=active, status=status)
-                if status != "completed" or (compact and not completed):
+                if status != "completed" or (compact and not completed_items):
                     raise RuntimeError(f"Native turn lacked successful completion: {status}")
+                for item in sorted(completed_items):
+                    self.log("native_compaction_completed", thread=thread, turn=active, item=item)
                 return final
 
 
-def work_reference(config, work_id, deadline):
+def project_scope(config, focus, deadline):
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("Authorized runtime window elapsed")
+    command = [sys.executable, "-X", "utf8", "-m", "veriarbor", "status", "--config", str(config)]
+    for selector in focus:
+        command.extend(("--focus", selector))
     response = subprocess.run(
-        [sys.executable, "-X", "utf8", "-m", "veriarbor", "status", "--config", str(config),
-         "--focus", f"work:{work_id}"],
-        capture_output=True, text=True, encoding="utf-8", check=True, timeout=remaining,
+        command,
+        capture_output=True, text=True, encoding="utf-8", timeout=remaining,
     )
     view = json.loads(response.stdout)
-    work = view["state"]["recorded_results"][work_id]
-    if work.get("status") != "in_progress" or not work.get("ref", {}).get("sha256"):
-        raise RuntimeError("Continuation requires a current in-progress Work")
-    return view["project_id"], view["run_id"], work["ref"]
+    if response.returncode:
+        error = view.get("error", "Ordinary project status failed")
+        if (not focus and view.get("error_type") == "FileNotFoundError" and error in {
+                "project store has not started; run start with an existing workspace",
+                "project has not started; run start",
+        }):
+            # The initial turn can initialize the configured project. A continuation
+            # still requires an initialized status view with matching focus and scope.
+            from cgkn.state.goal_config import read_goal_config_file
+
+            initial = read_goal_config_file(config, audit=False)
+            return initial["project_id"], initial["run_id"]
+        raise RuntimeError(error)
+    if view["scope"] != list(focus):
+        raise RuntimeError("Project status did not resolve the requested focus")
+    return view["project_id"], view["run_id"]
 
 
-def continue_task(server, thread, cwd, config, original_task):
-    used = set()
-    scope = None
-    prompt = original_task + "\n\n" + INSTRUCTIONS
+def continue_task(server, thread, cwd, config, original_task, *, until=None):
+    issued_turns = set()
+    scope = project_scope(config, (), server.deadline)
+    instructions = INSTRUCTIONS
+    if until is not None:
+        instructions += f"\nThe authorized runtime deadline is {until}."
+    prompt = original_task + "\n\n" + instructions
     while True:
         result = server.call("turn/start", {"threadId": thread, "cwd": str(cwd),
                               "input": [{"type": "text", "text": prompt}]})
         turn = result["turn"]["id"]
+        if turn in issued_turns:
+            raise RuntimeError("Native App Server reused an issued turn ID")
+        issued_turns.add(turn)
         request = intent(server.turn_end(thread, turn))
         if request is None:
             server.log("stopped", reason="no continuation intent")
             return
-        action, work_id = request
-        project, run, reference = work_reference(config, work_id, server.deadline)
-        if scope is not None and scope != (project, run):
+        action, focus = request
+        project, run = project_scope(config, focus, server.deadline)
+        if scope != (project, run):
             raise RuntimeError("Project scope changed during continuation")
-        scope = project, run
-        key = (work_id, reference["sha256"])
-        if key in used:
-            raise RuntimeError("Continuation already consumed for this Work revision")
-        used.add(key)
-        server.log("continuation_requested", action=action, work=work_id, reference=reference, turn=turn)
+        server.log("continuation_requested", action=action, focus=focus, project=project, run=run,
+                   thread=thread, turn=turn)
         if action == "compact_continue":
             server.call("thread/compact/start", {"threadId": thread})
             server.turn_end(thread, compact=True)
-        prompt = (f"Continue the same authorized task. Read existing VeriArbor Work {work_id!r} "
-                  "before deciding your next action. Reuse applicable artifacts and constraints. "
-                  f"Original task:\n{original_task}\n\n{INSTRUCTIONS}")
+        prompt = ("Continue the same authorized task using this conversation and its original constraints. "
+                  f"Read ordinary VeriArbor status for project {project!r}, run {run!r}, "
+                  f"config {str(config)!r}, with these focus selectors: {json.dumps(focus)}. "
+                  f"Use current project evidence to decide your next action.\n\n{instructions}")
 
 
 def main(argv=None):
@@ -201,7 +243,7 @@ def main(argv=None):
                 server.send({"method": "initialized"})
                 thread = server.call("thread/start", {"cwd": str(cwd)})["thread"]["id"]
                 server.log("started", thread=thread, project=project["project_id"], deadline=args.until)
-                continue_task(server, thread, cwd, config, task)
+                continue_task(server, thread, cwd, config, task, until=args.until)
             except KeyboardInterrupt:
                 server.log("stopped", reason="client interrupted")
                 return 130

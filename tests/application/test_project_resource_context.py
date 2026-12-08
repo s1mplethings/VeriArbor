@@ -56,7 +56,7 @@ def test_scoped_resources_use_existing_provider_ledger_and_original_artifact(tmp
 
     def record(kind, key, **fields):
         packet = tmp_path / "record.json"
-        packet.write_text(json.dumps({"kind": kind, "id": key, "summary": key, **fields}), encoding="utf-8")
+        packet.write_text(json.dumps({"kind": kind, "id": key, **({} if kind == "work" else {"summary": key}), **fields}), encoding="utf-8")
         return call("record", "--record", str(packet))
 
     def provider_ref(reservation):
@@ -68,11 +68,11 @@ def test_scoped_resources_use_existing_provider_ledger_and_original_artifact(tmp
                     "sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
     provider_result_ref = provider_ref(completed)
     record("capability", "parser")
-    record("work", "production", capability_refs=["parser"],
+    record("work", "production", capability_refs=["parser"])
+    record("feedback", "production", capability_refs=["parser"],
            resource_refs=[provider_result_ref, provider_result_ref, provider_ref(unresolved),
                           provider_ref(other), {**provider_result_ref, "run_id": "wrong-run"}, external_ref])
     record("feedback", "parser-observation", capability_refs=["parser"], resource_refs=[provider_result_ref])
-    record("work", "separate", resource_refs=[provider_ref(unlinked)])
     record("feedback", "global", resource_refs=[provider_ref(unlinked)])
 
     reads = []
@@ -97,7 +97,7 @@ def test_scoped_resources_use_existing_provider_ledger_and_original_artifact(tmp
     assert not any(row["reference"].get("call_id") == unlinked["call_id"] for row in facts)
     success = next(row for row in facts if row["reference"] == provider_result_ref)
     assert success["status"] == "available"
-    assert success["linked_from"] == ["work:production", "feedback:parser-observation"]
+    assert success["linked_from"] == ["feedback:production", "feedback:parser-observation"]
     assert success["execution"]["status"] == "SUCCEEDED"
     assert success["observed"]["input_tokens"] == 16
     assert success["observed"]["output_tokens"] == 4
@@ -109,7 +109,7 @@ def test_scoped_resources_use_existing_provider_ledger_and_original_artifact(tmp
     assert unknown["observed"]["input_tokens"] is None
     assert unknown["reservation"]["reserved_input_tokens"] == 20
     runtime = next(row for row in facts if row["reference"] == external_ref)
-    assert runtime == {"reference": external_ref, "linked_from": ["work:production"], "status": "digest_verified"}
+    assert runtime == {"reference": external_ref, "linked_from": ["feedback:production"], "status": "digest_verified"}
     assert ledger.read_bytes() == before
 
     snapshot = tmp_path / "snapshot.json"
@@ -124,9 +124,9 @@ def test_scoped_resources_use_existing_provider_ledger_and_original_artifact(tmp
     assert ledger.read_bytes() == before
 
     with pytest.raises(ValueError, match="workspace resource path"):
-        record("work", "escaped", resource_refs=[{**external_ref, "path": "../outside"}])
+        record("feedback", "escaped", resource_refs=[{**external_ref, "path": "../outside"}])
     with pytest.raises(ValueError, match="must identify"):
-        record("work", "forged", resource_refs=[{**provider_result_ref, "input_tokens": "123"}])
+        record("feedback", "forged", resource_refs=[{**provider_result_ref, "input_tokens": "123"}])
     with pytest.raises(SystemExit, match="2"):
         call("status", *focus, "--resources", "--audit")
 
@@ -142,12 +142,12 @@ def test_ordinary_resource_links_do_not_open_unbound_provider_ledger(tmp_path, c
     }), encoding="utf-8")
     record = tmp_path / "record.json"
     record.write_text(json.dumps({
-        "id": "ordinary", "kind": "work", "summary": "deliver",
+        "id": "ordinary", "kind": "feedback", "summary": "deliver", "goal_refs": ["root"],
         "resource_refs": [{"kind": "provider_call", "run_id": "first", "call_id": "77"}],
     }), encoding="utf-8")
     assert main(["start", "--config", str(config)]) == 0
     assert main(["record", "--config", str(config), "--record", str(record)]) == 0
     capsys.readouterr()
-    assert main(["status", "--config", str(config), "--focus", "work:ordinary", "--resources"]) == 0
+    assert main(["status", "--config", str(config), "--focus", "goal:root", "--resources"]) == 0
     facts = json.loads(capsys.readouterr().out)["state"]["resources"]
     assert next(iter(facts.values()))["status"] == "ledger_unavailable"

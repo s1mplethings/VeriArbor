@@ -1,7 +1,9 @@
 import json
 import time
+from collections import deque
 from io import StringIO
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 
@@ -14,46 +16,74 @@ def msg(method, thread="ours", **data):
 
 def test_native_requires_matching_started_and_completed_item():
     client = native.AppServer.__new__(native.AppServer)
-    client.pending = __import__("collections").deque([
+    client.settled = {("ours", "previous")}
+    client.pending = deque([
         msg("turn/started", "someone", turn={"id":"other"}),
+        msg("turn/started", turn={"id":"previous"}),
+        msg("turn/completed", turn={"id":"previous", "status":"completed"}),
         msg("turn/started", turn={"id":"compact"}),
         msg("item/started", turnId="compact", item={"type":"contextCompaction","id":"item"}),
         msg("item/completed", turnId="wrong", item={"type":"contextCompaction","id":"item"}),
+        msg("item/completed", turnId="compact", item={"type":"contextCompaction","id":"item"}),
         msg("item/completed", turnId="compact", item={"type":"contextCompaction","id":"item"}),
         msg("turn/completed", turn={"id":"compact","status":"completed"}),
     ])
     client.evidence = StringIO()
     assert client.turn_end("ours", compact=True) is None
-    assert "native_compaction_completed" in client.evidence.getvalue()
+    evidence = [json.loads(row) for row in client.evidence.getvalue().splitlines()]
+    assert [(row["event"], row["turn"]) for row in evidence] == [
+        ("turn_completed", "compact"), ("native_compaction_completed", "compact")]
 
 
 @pytest.mark.parametrize("status,with_item", [("completed",False),("failed",True),("interrupted",True)])
 def test_no_resume_on_uncertain_or_unsuccessful_compaction(status, with_item):
     client = native.AppServer.__new__(native.AppServer)
+    client.settled = set()
     rows = [msg("turn/started", turn={"id":"compact"})]
     if with_item:
         for method in ["item/started","item/completed"]:
             rows.append(msg(method,turnId="compact",item={"type":"contextCompaction","id":"item"}))
     rows.append(msg("turn/completed",turn={"id":"compact","status":status}))
-    client.pending = __import__("collections").deque(rows)
+    client.pending = deque(rows)
     client.evidence = StringIO()
     with pytest.raises(RuntimeError,match="lacked successful completion"):
         client.turn_end("ours",compact=True)
+    assert "native_compaction_completed" not in client.evidence.getvalue()
+
+
+def test_turn_uses_only_issued_final_message():
+    client = native.AppServer.__new__(native.AppServer)
+    client.settled = set()
+    client.evidence = StringIO()
+    client.pending = deque([
+        msg("item/completed", turnId="past", item={"type":"agentMessage", "id":"1",
+                                                    "text":signal("continue")}),
+        msg("item/completed", turnId="current", item={"type":"agentMessage", "id":"2",
+                                                       "phase":"final_answer", "text":"ordinary done"}),
+        msg("item/completed", turnId="current", item={"type":"agentMessage", "id":"3",
+                                                       "phase":"commentary", "text":signal("continue")}),
+        msg("turn/completed", turn={"id":"current", "status":"completed"}),
+    ])
+    assert client.turn_end("ours", "current") == "ordinary done"
+    with pytest.raises(RuntimeError, match="reused a settled turn"):
+        client.turn_end("ours", "current")
 
 
 class Server:
     deadline = time.monotonic()+30
 
-    def __init__(self, *finals):
+    def __init__(self, *finals, turns=None):
         self.methods=[]
         self.finals=iter(finals)
         self.prompts=[]
+        self.turns = iter(turns if turns is not None else range(len(finals)))
 
     def call(self, method, params):
         self.methods.append(method)
         if method == "turn/start":
             self.prompts.append(params["input"][0]["text"])
-        return {"turn":{"id":"next"}}
+            return {"turn":{"id":next(self.turns)}}
+        return {}
 
     def turn_end(self, thread, expected=None, *, compact=False):
         assert thread=="ours"
@@ -67,24 +97,67 @@ def signal(action):
     return json.dumps({"veriarbor":action,"work_id":"job"})
 
 
-def test_explicit_signal_and_work_delegation(monkeypatch):
-    refs=iter(["a","b"])
-    monkeypatch.setattr(native,"work_reference",lambda *args:("project","run",{"sha256":next(refs)}))
-    client=Server(signal("compact_continue"),signal("continue"),"ordinary done")
-    native.continue_task(client,"ours",Path("."),Path("config.json"),"original")
-    assert client.methods == ["turn/start","thread/compact/start","turn/start","turn/start"]
-    assert "Work 'job'" in client.prompts[1] and "original" in client.prompts[1]
+def test_direct_focus_and_repeated_work_pointer(monkeypatch):
+    scopes = []
+
+    def resolve(config, focus, deadline):
+        scopes.append(focus)
+        return "project", "run"
+
+    monkeypatch.setattr(native, "project_scope", resolve)
+    direct = json.dumps({"veriarbor":"compact_continue", "focus":["goal:root", "capability:demo@1"]})
+    client = Server(direct, signal("continue"), signal("continue"), "ordinary done")
+    deadline = "2026-12-08T18:00:00+08:00"
+    native.continue_task(client, "ours", Path("."), Path("config.json"), "FULL ORIGINAL TASK", until=deadline)
+    assert client.methods == ["turn/start", "thread/compact/start", "turn/start", "turn/start", "turn/start"]
+    assert scopes == [(), ("goal:root", "capability:demo@1"), ("work:job",), ("work:job",)]
+    assert all("FULL ORIGINAL TASK" not in prompt for prompt in client.prompts[1:])
+    assert all(deadline in prompt for prompt in client.prompts)
+    assert "goal:root" in client.prompts[1] and "work:job" in client.prompts[2]
 
 
-def test_duplicate_work_revision_is_not_replayed(monkeypatch):
-    monkeypatch.setattr(native,"work_reference",lambda *args:("project","run",{"sha256":"a"}))
-    client=Server(signal("compact_continue"),signal("compact_continue"))
-    with pytest.raises(RuntimeError,match="already consumed"):
+def test_duplicate_native_turn_is_not_replayed(monkeypatch):
+    monkeypatch.setattr(native, "project_scope", lambda *args: ("project", "run"))
+    client = Server(signal("compact_continue"), signal("compact_continue"), turns=["turn-a", "turn-a"])
+    with pytest.raises(RuntimeError,match="reused an issued turn"):
         native.continue_task(client,"ours",Path("."),Path("config.json"),"original")
     assert client.methods.count("thread/compact/start")==1
 
 
 def test_plain_message_never_triggers_continuation(monkeypatch):
+    monkeypatch.setattr(native, "project_scope", lambda *args: ("project", "run"))
     client=Server('Please continue, stage done.')
     native.continue_task(client,"ours",Path("."),Path("config.json"),"original")
     assert client.methods==["turn/start"]
+
+
+def test_cross_scope_focus_stops_before_compaction(monkeypatch):
+    scopes = iter([("project", "run"), ("project", "other")])
+    monkeypatch.setattr(native, "project_scope", lambda *args: next(scopes))
+    client = Server(signal("compact_continue"))
+    with pytest.raises(RuntimeError, match="scope changed"):
+        native.continue_task(client, "ours", Path("."), Path("config.json"), "original")
+    assert client.methods == ["turn/start"]
+
+
+@pytest.mark.parametrize("focus", [[], "goal:root", ["bogus:root"], ["goal:"], [None], ["goal:hi\n"]])
+def test_invalid_focus_cannot_request_continuation(focus):
+    assert native.intent(json.dumps({"veriarbor":"continue", "focus":focus})) is None
+
+
+def test_only_initial_scope_can_use_explicitly_uninitialized_config(monkeypatch, tmp_path):
+    source = Path(__file__).resolve().parents[1] / "examples" / "local-project.json"
+    config = tmp_path / "project.json"
+    config.write_bytes(source.read_bytes())
+    error = "project store has not started; run start with an existing workspace"
+
+    def uninitialized(command, **kwargs):
+        return CompletedProcess(command, 2, json.dumps({
+            "status": "BLOCKED", "error_type": "FileNotFoundError", "error": error,
+        }))
+
+    monkeypatch.setattr(native.subprocess, "run", uninitialized)
+    deadline = time.monotonic() + 30
+    assert native.project_scope(config, (), deadline) == ("local-example", "first")
+    with pytest.raises(RuntimeError, match="project store has not started"):
+        native.project_scope(config, ("goal:root",), deadline)

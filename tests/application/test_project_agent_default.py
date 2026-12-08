@@ -39,7 +39,7 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
 
     def record(kind, key, **fields):
         packet = tmp_path / "record.json"
-        packet.write_text(json.dumps({"id": key, "kind": kind, "summary": key, **fields}), encoding="utf-8")
+        packet.write_text(json.dumps({"id": key, "kind": kind, **({} if kind == "work" else {"summary": key}), **fields}), encoding="utf-8")
         command = "register-skill" if kind == "skill" else "record"
         return call(command, "--record", str(packet))
 
@@ -53,8 +53,8 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
            ports={"result": {"type": "object", "version": 2}})
     record("feedback", "retained", capability_refs=["inspect"], reason="The old importer drops empty rows")
     record("skill", "review", files=["result.txt"], capability_refs=["inspect"])
-    result = record("work", "result", status="ready", files=["result.txt"], revision="worktree-2")
-    assert result == record("work", "result", status="ready", files=["result.txt"], revision="worktree-2")
+    result = record("work", "result", status="ready", capability_refs=["read"], revision="worktree-2")
+    assert result == record("work", "result", status="ready", capability_refs=["read"], revision="worktree-2")
 
     full = call("status", "--full")
     state = full["state"]
@@ -79,17 +79,17 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
     record("capability", "publish")
     record("feedback", "publishing", capability_refs=["publish"])
     record("work", "inspect-again", status="open", goal_refs=["inspect"])
-    record("work", "paused", status="in_progress", reason="Original stopping point",
-           goal_refs=["inspect"], capability_refs=["inspect"], files=["result.txt"])
-    recorded = record("work", "paused", status="blocked", reason="Check the empty row next")
+    links = {"goal_refs": ["inspect"], "capability_refs": ["inspect"]}
+    record("work", "paused", status="in_progress", **links)
+    recorded = record("work", "paused", status="blocked", **links)
     focus = ("--focus", "work:paused")
     paused = call("resume", *focus)
     assert paused["scope"] == ["work:paused"]
     scoped = paused["state"]
     assert set(scoped["recorded_results"]) == {"paused"}
-    assert scoped["recorded_results"]["paused"]["reason"] == "Check the empty row next"
+    assert "reason" not in scoped["recorded_results"]["paused"]
     assert scoped["recorded_results"]["paused"]["status"] == "blocked"
-    assert scoped["recorded_results"]["paused"]["files"] == ["result.txt"]
+    assert scoped["recorded_results"]["paused"]["capability_refs"] == ["inspect"]
     assert scoped["recorded_results"]["paused"]["ref"] == recorded["reference"]
     assert set(scoped["goals"]) == {"root", "inspect"}
     assert set(scoped["nodes"]) == {"inspect", "read"}
@@ -106,7 +106,7 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
         main(["status", "--config", str(config), "--focus", "work:missing"])
 
     snapshot.write_text(json.dumps(paused), encoding="utf-8")
-    record("work", "paused", status="done")
+    record("work", "paused", status="done", **links)
     update = call("status", *focus, "--since", str(snapshot))
     assert set(update["changes"]) == {"recorded_results"}
     assert apply_context_delta(paused, update) == call("status", *focus)
@@ -127,10 +127,10 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
     call("status", "--full")
     assert set((tmp_path / "run").rglob("*")) == before
     packet = tmp_path / "record.json"
-    packet.write_text('{"id":"escape","kind":"work","summary":"escape","files":["../outside"]}')
+    packet.write_text('{"id":"escape","kind":"capability","summary":"escape","files":["../outside"]}')
     with pytest.raises(ValueError, match="outside workspace"):
         main(["record", "--config", str(config), "--record", str(packet)])
-    packet.write_text('{"id":"forged","kind":"work","summary":"forged","status":"VERIFIED"}')
+    packet.write_text('{"id":"forged","kind":"work","goal_refs":["root"],"status":"VERIFIED"}')
     with pytest.raises(ValueError, match="agent work status"):
         main(["record", "--config", str(config), "--record", str(packet)])
     assert not (tmp_path / "run" / "store" / "ordinary" / "first").exists()
@@ -183,15 +183,15 @@ def test_existing_blocked_audit_is_read_and_preserved(tmp_path, capsys):
     assert "old-parser" not in scoped["nodes"]
     assert main(["status", "--config", str(path), "--full"]) == 0
     assert json.loads(capsys.readouterr().out)["state"]["archived_nodes"]["old-parser"] == archived
-    packet.write_text(json.dumps({
-        "id": "historical-work", "kind": "work", "summary": "Recover the old approach",
-        "capability_refs": ["old-parser"], "goal_refs": ["retired-goal"],
-    }), encoding="utf-8")
-    assert main(["record", "--config", str(path), "--record", str(packet)]) == 0
-    capsys.readouterr()
+    old_work = {"id": "historical-work", "kind": "work", "summary": "Recover the old approach",
+                "capability_refs": ["old-parser"], "goal_refs": ["retired-goal"]}
+    ref = store.append_project_record("old", "historical-work-fixture", {"kind": "PROJECT_WORK", "work": old_work})
     assert main(["status", "--config", str(path), "--focus", "work:historical-work"]) == 0
     history = json.loads(capsys.readouterr().out)["state"]
     assert history["recorded_results"]["historical-work"]["goal_refs"] == ["retired-goal"]
+    assert "summary" not in history["recorded_results"]["historical-work"]
+    assert main(["status", "--config", str(path), "--full", "--evidence", ref["path"], ref["sha256"]]) == 0
+    assert "Recover the old approach" in capsys.readouterr().out
     assert history["archived_nodes"]["old-parser"] == archived
     assert "old-parser" not in history["nodes"]
     assert run_state.read_bytes() == run_state_bytes

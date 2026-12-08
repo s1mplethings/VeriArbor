@@ -92,6 +92,11 @@ Historical sections below describe their dated scope; later evidence does not
 retroactively qualify an earlier source. Current audit and conflicts:
 ../reports/mechanism-consolidation-20261121/DOCUMENTS.md.
 
+Ordinary project context is projected from the goal tree and capability tree.
+Work supplies optional active references, and linked feedback carries scoped
+evidence and reusable operating observations. The formal execution planner
+remains on the explicit strict path.
+
 The [Growth Model](VERI_GROWTH_MODEL.md) defines current project structure,
 growth, information flow and continuity semantics.
 

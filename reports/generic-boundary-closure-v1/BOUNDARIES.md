@@ -365,3 +365,31 @@ original caller deadline before submitting the same task's next turn. Abort
 uncertain events, failed turns and unstated intent. Preserve native tools,
 permission defaults, project state and Provider paths. Check duplicate,
 unrelated or failed events and passive Work against the native client tests.
+
+## Dual-tree project context and native handoff (2026-12-08)
+
+The project/context owners in ARCHITECTURE.md and VERI_GROWTH_MODEL.md retain
+the existing project record ledger. Narrow ordinary Work to a live reference to
+goals and reusable nodes. Existing Work prose stays available by explicit
+historical read. Goals hold requirement gaps; reusable nodes retain interfaces,
+and feedback holds observations and evidence. Prior SOP production generated 21
+Work updates and six feedback writes without revising either tree.
+
+Use Codex native session operations with explicit tree focus at a settled turn.
+Keep the same project identity, deadline and runtime permissions. An unchanged
+tree can support continuation, and ordinary state writes have no session effect.
+Keep Provider request preparation, safety and independent acceptance in their
+existing owners. Regression checks cover legacy evidence retrieval, rejected Work
+prose, scoped tree/Port reads, replay or uncertain native events, and unchanged
+formal request authority.
+A stable focus may be reused by distinct issued turns. Replay of one issued turn
+cannot submit a second follow-up. Validate project/run at startup and resolve
+explicit focus after settlement before forwarding the handoff.
+
+The focused local checks include ordinary Store/CLI, final Responses request
+serialization, and the native client. The isolated native smoke used a synthetic
+project and no Work rows. It settled one native compaction and continued twice
+with the same goal reference. The launch text appeared once. The complete
+cross-repository suite still requires the declared Host coverage manifest and
+Gateway checkout. A local checkout used as the Host does not supply the
+Host-specific pytest profile option.

@@ -245,9 +245,11 @@ def test_ordinary_navigation_reuses_current_records_without_repeating_capability
     capability = {'id': 'source-reader', 'kind': 'capability', 'summary': 'Read source evidence',
                   'entrypoint': 'reader.py', 'status': 'ready', 'reason': 'Only for visible input',
                   'files': ['reader.py'], 'goal_refs': ['root']}
-    checkpoint = {'id': 'read-next', 'kind': 'work', 'summary': 'Resume validation',
-                  'status': 'in_progress', 'reason': 'Missing native frames; next inspect raw frames.',
-                  'capability_refs': ['source-reader'], 'files': ['reader.py']}
+    checkpoint = {'id': 'read-next', 'kind': 'work', 'status': 'in_progress',
+                  'capability_refs': ['source-reader']}
+    import pytest
+    with pytest.raises(ValueError, match='Work only links'):
+        record_agent_work(store, 'fixture', 'current', workspace, {**checkpoint, 'summary': 'Resume validation'})
     ref = record_agent_work(store, 'fixture', 'current', workspace, capability)
     record_agent_work(store, 'fixture', 'current', workspace, checkpoint)
 
@@ -263,7 +265,7 @@ def test_ordinary_navigation_reuses_current_records_without_repeating_capability
         'summary': capability['summary'], 'entrypoint': capability['entrypoint'],
         'status': capability['status'], 'ref': ref,
     }
-    assert base['state']['recorded_results']['read-next']['reason'] == checkpoint['reason']
+    assert base['state']['recorded_results']['read-next']['capability_refs'] == ['source-reader']
     focused = view('focused', ['node:source-reader'])
     assert focused['state']['nodes']['source-reader']['agent_update']['reason'] == capability['reason']
     assert view('full')['state']['nodes']['source-reader']['agent_update']['files'] == capability['files']
@@ -272,6 +274,6 @@ def test_ordinary_navigation_reuses_current_records_without_repeating_capability
     previous = tmp_path / 'overview.json'
     previous.write_text(json.dumps(base), encoding='utf-8')
     record_agent_work(store, 'fixture', 'current', workspace,
-                      {**checkpoint, 'reason': 'Native frames located; next inspect coverage.'})
+                      {**checkpoint, 'status': 'ready'})
     current = view('overview')
     assert apply_context_delta(base, context_delta(current, previous)) == current

@@ -594,7 +594,13 @@ def record_agent_work(store, project_id, run_id, workspace, record):
     kind = record.get('kind')
     if kind not in {'work', 'feedback', 'goal', 'capability', 'skill'}:
         raise ValueError('project record kind must be work, feedback, goal, capability or skill')
-    for key in ('id', 'summary'):
+    if kind == 'work':
+        pointer_fields = {'id', 'kind', 'goal_refs', 'capability_refs', 'status', 'revision', 'base_ref'}
+        if record.keys() - pointer_fields:
+            raise ValueError('Work only links goals or capabilities; record project knowledge in the trees or feedback')
+        if not (record.get('goal_refs') or record.get('capability_refs')):
+            raise ValueError('Work requires a goal or capability reference')
+    for key in (('id',) if kind == 'work' else ('id', 'summary')):
         if not isinstance(record.get(key), str) or not record[key].strip():
             raise ValueError(f'project record requires {key}')
     store._validate_segment(record['id'])
@@ -602,7 +608,7 @@ def record_agent_work(store, project_id, run_id, workspace, record):
         if key in record and (not isinstance(record[key], str) or not record[key].strip()):
             raise ValueError(f'{key} must be a nonempty string')
     statuses = {'open', 'in_progress', 'ready', 'blocked', 'done'}
-    if kind == 'capability':
+    if kind == 'capability' or (kind == 'goal' and record['id'] != 'root'):
         statuses.add('retired')
     if 'status' in record and record['status'] not in statuses:
         raise ValueError('agent work status must be one of ' + ', '.join(sorted(statuses)))
@@ -618,8 +624,8 @@ def record_agent_work(store, project_id, run_id, workspace, record):
         if path.anchor or '..' in path.parts or not (workspace / path).resolve().is_relative_to(workspace):
             raise ValueError(f'project reference outside workspace: {name}')
     if 'resource_refs' in record:
-        if kind not in {'work', 'feedback'}:
-            raise ValueError('resource_refs are for work and feedback')
+        if kind != 'feedback':
+            raise ValueError('resource_refs are for feedback')
         _validate_resource_refs(store, workspace, record['resource_refs'])
     base_ref = record.get('base_ref')
     if base_ref is not None and (not isinstance(base_ref, dict) or set(base_ref) != {'path', 'sha256'}

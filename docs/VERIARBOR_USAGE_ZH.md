@@ -25,19 +25,19 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 
 ### 选择与改进项目研发方法
 
-用当前最大差距、已有能力、在研 Work 和适用证据选择行动。观察结果可以改变原先的分工、工具用法或技术路线。用现有能力关系、Work、反馈或项目 Skill 保存值得继承的方法及其条件。局部 Agent 可以在自己的职责范围独立形成方法。[项目生长规范](VERI_GROWTH_MODEL.md)
+用当前最大差距、已有能力、在研 Work 和适用证据选择行动。观察结果可以改变原先的分工、工具用法或技术路线。用现有能力关系、反馈或项目 Skill 保存值得继承的方法及其条件。局部 Agent 可以在自己的职责范围独立形成方法。[项目生长规范](VERI_GROWTH_MODEL.md)
 
 优先使用当前 Harness 开放的编辑、执行、原生并行、Skill 和 MCP。支持独立上下文时，从当前 Work、用户条件和证据入口接续。Codex 客户端的手动压缩能力随所用界面和权限而定。当前 Agent 只有实际暴露的工具可主动调用。独立 Responses 的当前状态输入及活动工具链另按 Provider 计量。OpenAI、Qwen 和 DeepSeek 用于按需增加模型与执行资源。[Codex 子 Agent](https://learn.chatgpt.com/docs/agent-configuration/subagents) · [客户端命令](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 
 ### 项目记录的当前来源和适用范围
 
-阶段切换提供一次判断机会。Agent 根据下一步仍需要的细节、活动工具和恢复成本，选择继续会话或先更新当前 Work 再请求原生压缩。容量保护仍由 Runtime 负责。支持 App Server 的客户端可在该线程空闲时发出 `thread/compact/start`，等原生压缩项和回合完成后接着工作。只有发起请求回执时，仍需观察完成事件。恢复从当前 Work 与必要原件开始，API 决策继续使用其独立的动态上下文。
+阶段切换提供一次判断机会。Agent 根据下一步仍需要的细节、活动工具和恢复成本，选择继续会话或请求原生压缩。容量保护仍由 Runtime 负责。支持 App Server 的客户端可在该线程空闲时发出 `thread/compact/start`，等原生压缩项和回合完成后接着工作。只有发起请求回执时，仍需观察完成事件。恢复从相关目标、能力与必要原件开始，API 决策继续使用其独立的动态上下文。
 
-已安装 Codex CLI 时，可以用 `veriarbor-codex --config project.json --task task.md --until <带时区的截止时间> --evidence events.jsonl` 启动管理本次任务的原生线程。任务文件说明本次工作和授权限制，客户端沿用 Codex 的登录及权限配置。Agent 在保存进行中的 Work 后，可以用精确 JSON 请求 `continue` 或 `compact_continue`。客户端确认原生回合结束及压缩完成后自动提交接续回合。每个已消费的 Work 版本在本次运行只接续一次。失败、超时和普通结束停止本次续行，项目 Work 可供合法恢复。事件文件可能含有项目标识，应保存在本地。
+已安装 Codex CLI 时，可以用 `veriarbor-codex --config project.json --task task.md --until <带时区的截止时间> --evidence events.jsonl` 启动管理本次任务的原生线程。任务文件说明本次工作和授权限制，客户端沿用 Codex 的登录及权限配置。Agent 可以在回合末尾用精确 JSON 请求接续，例如 `{"veriarbor":"continue","focus":["goal:source-review","node:video-evidence"]}`。`compact_continue` 会先请求原生压缩并等待结算。每个原生回合只接续一次，未变化的树可在后续回合再次引用。客户端使用同一线程，接续消息引用当前配置和范围。失败、超时和普通结束停止本次续行，项目双树和反馈可供合法恢复。事件文件可能含有项目标识，应保存在本地。
 
-同一事项沿用 `kind` 和 `id`。聚焦 Work 时，模型输入中的 `related_work` 提供相关进行中或已完成工作的简要状态和引用。要修改共享记录，可把当前记录的 `ref` 作为 `base_ref` 一并提交。`base_ref: null` 表示仅在该 ID 尚不存在时创建。发生 `PROJECT_WORK_BASE_CHANGED` 时读新版本再决定修改，原请求的精确重试仍复用收据。旧调用可省略 `base_ref`，并继续使用原有无条件写入语义。
+同一事项沿用 `kind` 和 `id`。Work 仅接受 `id`、`kind`、`goal_refs`、`capability_refs`、`status`、`revision` 和 `base_ref`，并且至少链接一个目标或能力。成果、缺口及方法写入相应目标、能力或反馈。旧 Work 的历史内容可用 `status --full --evidence <path> <sha256>` 回查。要修改共享记录，可把当前记录的 `ref` 作为 `base_ref` 一并提交。`base_ref: null` 表示仅在该 ID 尚不存在时创建。发生 `PROJECT_WORK_BASE_CHANGED` 时读新版本再决定修改，原请求的精确重试仍复用收据。旧调用可省略 `base_ref`，并继续使用原有无条件写入语义。
 
-能力、Work 和反馈可用 `revision` 标识成果版本。换版本时重新声明适用的入口、端口、成果文件和状态。反馈的 `applies_to` 可将能力 ID 映射到确切 `revision`。不再匹配的反馈退出默认模型输入，普通全量状态或历史引用仍可回读。现有未绑定版本的长期经验继续按作用范围提供。
+能力和反馈可用 `revision` 标识成果版本。换版本时重新声明适用的入口、端口、成果文件和状态。反馈的 `applies_to` 可将能力 ID 映射到确切 `revision`。不再匹配的反馈退出默认模型输入，普通全量状态或历史引用仍可回读。现有未绑定版本的长期经验继续按作用范围提供。
 
 反馈可用 `observation.kind` 区分 `observed` 和 `hypothesis`。`measurements` 对象、`conditions`、`limitations`、`uncertainty` 和原件 `evidence` 按原字段保存。实测记录的 `evidence` 包含工作区相对路径和 SHA-256。修改结构化观察时需更新对应证据。对已有观察提出新假设时使用独立反馈 ID。原件摘要校验内容身份，解释和适用范围仍需结合任务判断。
 
@@ -45,14 +45,14 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 
 资源消耗是取得成果的成本。用目标差距、已验证成果和后续所需投入选择工作方法，保留必要验证与用户授权。只在有助于决策时读取用量。缓存输入、非缓存输入与输出分开看，推理 Token 已包含在输出时不另计。观察时间、采用范围和来源随观测保留，未知费用或计算量不填零。
 
-普通工作和反馈可用 `resource_refs` 关联已有调用或工作区内带 SHA-256 的 Runtime 原件，通过 `status --focus work:<ID> --resources` 按需查看。引用不会改变既有预算、调用或验收权威。同范围增量需采用相同的资源选项。外部 Codex 有明确授权的原生日志时，可用 `python -m veriarbor.resource_sample <ROLLOUT> [--turn <TURN_ID>]` 读取截至落盘时刻的线程或回合计数。可见响应数与 Provider 总请求数各有口径。
+反馈可用 `resource_refs` 关联已有调用或工作区内带 SHA-256 的 Runtime 原件，通过 `status --focus node:<ID> --resources` 或相关目标按需查看。引用不会改变既有预算、调用或验收权威。同范围增量需采用相同的资源选项。外部 Codex 有明确授权的原生日志时，可用 `python -m veriarbor.resource_sample <ROLLOUT> [--turn <TURN_ID>]` 读取截至落盘时刻的线程或回合计数。可见响应数与 Provider 总请求数各有口径。
 
 ### 保存有用的结果
 
 ```json
 {
-  "id": "source-review",
-  "kind": "work",
+  "id": "source-review-replay",
+  "kind": "feedback",
   "summary": "本地回放确认修正后可重新打开来源",
   "reason": "覆盖已发现的空帧反例",
   "goal_refs": ["root"],
@@ -62,9 +62,9 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 }
 ```
 
-暂停或更换工作上下文时，可用原有 `work` 记录保留阶段结果和断点。用 `status: in_progress` 或 `blocked`，在 `reason` 保留已验证边界、重要失败、下一项可执行工作和原件位置，`files` 引用工作区源码。工作区外的实验原件可在 `reason` 给出实际路径。
+暂停或更换上下文时，可用 `work` 保存活动指向。研究缺口与待处理事项保存到对应目标，能力入口、端口与相关实现保存到能力。反馈关联经验证的边界、重要反例和原件。
 
-记录仅要求 `id`、`kind` 和 `summary`。可给出实际理由、目标或能力、工作区内文件、工作状态和 `revision`。同一个 `id` 可以追加修订。完全相同的重复提交幂等，重新采用旧版本时可提供新的 `revision`。项目历史保存原件，当前上下文提供最新有用内容。Agent 的自判是 `PROJECT_AGENT`，有源码或测试引用时仍按其实际适用范围使用。历史 Checker 回执仍保持原来源和原验收状态。
+目标、能力、反馈及 Skill 记录至少提供 `id`、`kind` 和 `summary`。可给出实际理由、目标或能力、工作区内文件、工作状态和 `revision`。同一个 `id` 可以追加修订。完全相同的重复提交幂等，重新采用旧版本时可提供新的 `revision`。项目历史保存原件，当前上下文提供最新有用内容。Agent 的自判是 `PROJECT_AGENT`，有源码或测试引用时仍按其实际适用范围使用。历史 Checker 回执仍保持原来源和原验收状态。
 
 `kind` 可以是 `work`、`feedback`、`goal`、`capability` 或 `skill`。目标可用 `parent` 和 `capability_refs` 描述其关系。能力可用 `entrypoint`、`ports`、`depends_on` 与 `goal_refs` 表达可用实现、接口和依赖。普通经验或 Skill 直接记录和复用，通过同一个 `record` 或 `register-skill --record` 保存。工作使用哪些 Skill、是否需要原生子 Agent 或蛀虫由 Agent 自主决定。
 

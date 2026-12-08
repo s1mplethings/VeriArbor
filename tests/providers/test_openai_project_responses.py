@@ -37,9 +37,13 @@ def project(tmp_path, monkeypatch, capsys):
     evidence.mkdir()
     store = FileRunStore(tmp_path / 'run' / 'store')
 
-    def record(kind, key, summary, **fields):
+    def record(kind, key, summary=None, **fields):
+        if kind == 'work':
+            fields = {'goal_refs': ['root'], **fields}
+        else:
+            fields['summary'] = summary
         return record_agent_work(store, 'sample', 'first', tmp_path, {
-            'kind': kind, 'id': key, 'summary': summary, **fields,
+            'kind': kind, 'id': key, **fields,
         })
 
     args = SimpleNamespace(project='sample', config=config, focus=['work:read'], full=False,
@@ -81,15 +85,17 @@ def test_real_wire_replaces_state_and_keeps_original_evidence(project, monkeypat
     record('feedback', 'published', 'UNRELATED_FAILURE', capability_refs=['publisher'], goal_refs=['root'])
     record('feedback', 'edge', 'Preserve trailing delimiter', capability_refs=['reader'])
     retired = record('feedback', 'reported', 'RESOLVED_PEER_FAILURE', capability_refs=['reader'])
-    prior = record('work', 'read', 'OLD_STATE', status='blocked', reason='OLD_FAILED_DETAIL',
+    record('work', 'read', capability_refs=['reader'], goal_refs=['root'])
+    prior = record('feedback', 'read-state', 'OLD_STATE', status='blocked', reason='OLD_FAILED_DETAIL',
                    capability_refs=['reader'], goal_refs=['root'])
-    record('work', 'other', 'ENDED_WORK', status='done', capability_refs=['publisher'])
+    record('work', 'other', status='done', capability_refs=['publisher'])
     posts = stub_http(monkeypatch, lambda body: completed())
     first = agent.responses('credential-fixture', args, 'Read current work')
     assert b'OLD_FAILED_DETAIL' in posts[-1]
     assert b'RESOLVED_PEER_FAILURE' in posts[-1]
     assert b'PUBLISHER_PRIVATE_MARKER' not in posts[-1]
-    record('work', 'read', 'New parser is ready', status='ready')
+    record('work', 'read', status='ready', capability_refs=['reader'])
+    record('feedback', 'read-state', 'New parser is ready', status='ready')
     record('feedback', 'reported', 'RESOLVED_PEER_FAILURE', status='done')
     current = agent.responses('credential-fixture', args, 'Check the current parser')
     sent = posts[-1]
@@ -115,12 +121,12 @@ def test_real_wire_replaces_state_and_keeps_original_evidence(project, monkeypat
     assert b'OLD_FAILED_DETAIL' in posts[-1]
     args.focus, args.full = [], True
     agent.responses('credential-fixture', args, 'Inspect cross-capability constraints')
-    assert b'PUBLISHER_PRIVATE_MARKER' in posts[-1] and b'ENDED_WORK' in posts[-1]
+    assert b'PUBLISHER_PRIVATE_MARKER' in posts[-1] and b'ENDED_WORK' not in posts[-1]
 
 
 def test_tool_items_stay_only_inside_active_decision(project, monkeypatch):
     args, record, _ = project
-    record('work', 'read', 'Investigate')
+    record('work', 'read')
     hidden = {'type': 'reasoning', 'id': 'rs_1', 'encrypted_content': 'OPAQUE_CIPHERTEXT', 'summary': []}
 
     def call(call_id, name):
@@ -142,7 +148,7 @@ def test_tool_items_stay_only_inside_active_decision(project, monkeypatch):
         agent.continue_responses(first, result, {'first': 'value'})
     with pytest.raises(ValueError, match='does not match'):
         agent.continue_responses({**first, 'input': 'Different Work'}, result, {})
-    record('work', 'read', 'New state while tools are active')
+    record('feedback', 'source-update', 'New state while tools are active', goal_refs=['root'])
     second = agent.continue_responses(first, result, {'first': 'OLD_TOOL_RESULT', 'second': ['empty']})
     result = agent.send_bounded_response(key, args, second)
     third = agent.continue_responses(second, result, {'third': {'ok': True}})
@@ -162,8 +168,10 @@ def test_tool_items_stay_only_inside_active_decision(project, monkeypatch):
 
 def test_concurrent_peer_scopes_and_unknown_budget(project, monkeypatch):
     args, record, ledger = project
-    record('work', 'read', 'PEER_A')
-    record('work', 'check', 'PEER_B')
+    record('capability', 'a', 'PEER_A')
+    record('capability', 'b', 'PEER_B')
+    record('work', 'read', goal_refs=[], capability_refs=['a'])
+    record('work', 'check', goal_refs=[], capability_refs=['b'])
     other = SimpleNamespace(**{**vars(args), 'focus': ['work:check']})
     monkeypatch.setenv('CGKN_PROVIDER_MAX_API_CALLS', '2')
     started = Barrier(3, timeout=10)
@@ -199,7 +207,7 @@ def test_concurrent_peer_scopes_and_unknown_budget(project, monkeypatch):
 
 def test_failure_and_cancel_are_kept(project, monkeypatch):
     args, record, ledger = project
-    record('work', 'read', 'Continue')
+    record('work', 'read')
     stub_http(monkeypatch, lambda body: {**completed(), 'status': 'incomplete'})
     assert agent.responses('credential-fixture', args, 'Fail with known usage')['result']['status'] == 'incomplete'
 

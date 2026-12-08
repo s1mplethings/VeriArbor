@@ -17,7 +17,7 @@ def current_request(args, posts, task='Use the current facts'):
     return json.loads(json.loads(posts[-1])['input'])['current_context']
 
 
-def test_exact_duplicates_drop_but_peer_work_and_distinct_scopes_remain(project, monkeypatch):
+def test_exact_duplicates_and_peer_work_prose_are_absent_and_distinct_scopes_remain(project, monkeypatch):
     args, record, _ = project
     config = json.loads(args.config.read_bytes())
     link = {'path': 'proof.md', 'sha256': 'a' * 64, 'feedback_link': True, 'task_refs': ['reader']}
@@ -26,12 +26,11 @@ def test_exact_duplicates_drop_but_peer_work_and_distinct_scopes_remain(project,
     args.config.write_text(json.dumps(config), encoding='utf-8')
     record('capability', 'reader', 'CAPABILITY_SUMMARY_TOKEN', depends_on=['source', 'source'])
     record('capability', 'source', 'Existing validated reader input', revision='source@2')
-    record('work', 'read', 'Consume data', capability_refs=['reader', 'reader'], goal_refs=['root'])
-    record('work', 'peer', 'Already checking portability', status='in_progress', capability_refs=['source'])
-    record('work', 'later', 'UNSTARTED_BACKLOG', status='open', capability_refs=['source'])
-    record('work', 'proof', 'Previous work has an artifact', status='done', capability_refs=['source'],
-           reason='HISTORICAL_TOOL_TRACE')
-    record('work', 'other', 'UNRELATED_WORK', status='in_progress', capability_refs=['publisher'])
+    record('work', 'read', capability_refs=['reader', 'reader'], goal_refs=['root'])
+    record('work', 'peer', status='in_progress', capability_refs=['source'])
+    record('work', 'later', status='open', capability_refs=['source'])
+    record('work', 'proof', status='done', capability_refs=['source'])
+    record('work', 'other', status='in_progress', capability_refs=['publisher'])
     record('feedback', 'old-platform', 'Missing entries', capability_refs=['reader'], reason='Windows only')
     record('feedback', 'new-platform', 'Missing entries', capability_refs=['reader'], reason='Linux only')
     posts = stub_http(monkeypatch, lambda body: completed())
@@ -40,8 +39,7 @@ def test_exact_duplicates_drop_but_peer_work_and_distinct_scopes_remain(project,
     assert posts[-1].count(b'Build a reader') == 1
     assert state['nodes']['reader']['depends_on'] == ['source']
     assert state['recorded_results']['read']['capability_refs'] == ['reader']
-    assert state['related_work']['peer']['status'] == 'in_progress'
-    assert state['related_work']['proof']['status'] == 'done'
+    assert 'related_work' not in state
     assert all(marker not in posts[-1] for marker in (b'HISTORICAL_TOOL_TRACE', b'UNRELATED_WORK', b'UNSTARTED_BACKLOG'))
     assert [item.get('requirement_refs') for item in state['linked_materials']] == [None, ['R1']]
     assert {row['reason'] for row in state['feedback'].values()} == {'Windows only', 'Linux only'}
@@ -57,7 +55,7 @@ def test_revision_scoped_observation_remains_exact_and_old_failure_is_retrievabl
                 'uncertainty': 'Generalization unverified', 'evidence': [evidence]}
     record('capability', 'reader', 'Version one', status='ready', revision='v1', ports={'old': {'id': 'OLD_PORT'}},
            entrypoint='old.py')
-    record('work', 'read', 'Use the latest reader', capability_refs=['reader'])
+    record('work', 'read', capability_refs=['reader'])
     old = record('feedback', 'failure', 'UNRESOLVED_V1', capability_refs=['reader'], applies_to={'reader': 'v1'})
     original = record('feedback', 'learning', 'Observed limits', capability_refs=['reader'], observation=observed)
     record('feedback', 'learning', 'Review this result before release')
@@ -99,13 +97,13 @@ def test_revision_scoped_observation_remains_exact_and_old_failure_is_retrievabl
 
 def test_cited_revisions_reject_concurrent_stale_writes_and_allow_intentional_return(project, monkeypatch):
     args, record, _ = project
-    prior = record('work', 'read', 'Run tests', status='ready', base_ref=None)
+    prior = record('work', 'read', status='ready', base_ref=None)
     barrier = Barrier(2, timeout=10)
 
     def revise(status):
         barrier.wait()
         try:
-            return record('work', 'read', 'Run tests', status=status, base_ref=prior)
+            return record('work', 'read', status=status, base_ref=prior)
         except ValueError as error:
             assert 'PROJECT_WORK_BASE_CHANGED' in str(error)
             return None
@@ -114,10 +112,10 @@ def test_cited_revisions_reject_concurrent_stale_writes_and_allow_intentional_re
         results = list(pool.map(revise, ('blocked', 'in_progress')))
     winners = [ref for ref in results if ref is not None]
     assert len(winners) == 1
-    assert record('work', 'read', 'Run tests', status=('blocked', 'in_progress')[results.index(winners[0])],
+    assert record('work', 'read', status=('blocked', 'in_progress')[results.index(winners[0])],
                   base_ref=prior) == winners[0]
-    current = record('work', 'read', 'Run tests', status='ready', base_ref=winners[0])
+    current = record('work', 'read', status='ready', base_ref=winners[0])
     assert current != prior
-    assert record('work', 'read', 'Run tests', status='ready', base_ref=current) == current
+    assert record('work', 'read', status='ready', base_ref=current) == current
     posts = stub_http(monkeypatch, lambda body: completed())
     assert current_request(args, posts)['recorded_results']['read']['status'] == 'ready'

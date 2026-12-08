@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "veriarbor"
-version = "0.1.0a3.post9"
+version = "0.1.0a3.post10"
 description = "Project-local goals, capability reuse, execution evidence and independent verification"
 requires-python = ">=3.11"
 readme = "README.md"
