@@ -13,7 +13,10 @@ from pathlib import Path
 from threading import Thread
 from time import monotonic
 
-from .resource_sample import LIVE_EVIDENCE_ENV, compaction_sample
+from .resource_sample import LIVE_EVIDENCE_ENV, compaction_sample, sample_codex_rollout
+
+
+DEFAULT_CONTEXT_THRESHOLD = 64_000
 
 
 INSTRUCTIONS = """You own this task until complete, blocked or stopped. Work normally using native tools.
@@ -76,8 +79,12 @@ def intent(text, *, with_reason=False):
     return (*request, reason.strip()) if with_reason else request
 
 
+class NativeRequestError(RuntimeError):
+    """An explicit JSON-RPC rejection from the native server."""
+
+
 class AppServer:
-    def __init__(self, process, deadline, evidence):
+    def __init__(self, process, deadline, evidence, *, context_threshold=0):
         self.process = process
         self.deadline = deadline
         self.evidence = evidence
@@ -91,6 +98,8 @@ class AppServer:
         self.thread_settings = None
         self.rollouts = {}
         self.number = 0
+        self.context_threshold = context_threshold
+        self.context_episode = None
         Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -130,7 +139,7 @@ class AppServer:
                 raise RuntimeError(f"Native server needs client interaction: {event['method']}")
             if event.get("id") == index and "method" not in event:
                 if "error" in event:
-                    raise RuntimeError(f"{method}: {event['error']}")
+                    raise NativeRequestError(f"{method}: {event['error']}")
                 return event.get("result", {})
             self.pending.append(event)
 
@@ -187,6 +196,71 @@ class AppServer:
             for child, state in states.items():
                 self.agents[child] = state.get("status", "unknown")
 
+    def observe_context(self, thread, turn, usage=None, *, active, observed=False):
+        threshold = self.context_threshold
+        episode = self.context_episode
+        if episode and episode["pending"]:
+            return observed
+        last = (usage or {}).get("last") or {}
+        cumulative = (usage or {}).get("total") or {}
+        tokens = last.get("inputTokens")
+        cached = last.get("cachedInputTokens")
+        total = cumulative.get("inputTokens")
+        valid = (type(tokens) is int and tokens > 0 and type(cached) is int and 0 <= cached <= tokens
+                 and (total is None or (type(total) is int and total >= tokens)))
+        request = {"source": "codex_app_server", "input_tokens": tokens, "cached_input_tokens": cached}
+        if not valid or episode or tokens >= threshold:
+            try:
+                sample = sample_codex_rollout(Path(self.rollouts[thread]), turn=turn,
+                                              expected_thread=thread, latest=True)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            else:
+                observed = sample["latest_request"]
+                if observed and observed["input_tokens"]:
+                    request = {**observed, "source": "codex_rollout"}
+                    tokens = observed["input_tokens"]
+                    valid = True
+        if not valid:
+            return False
+        fields = {"thread": thread, "turn": turn, "threshold": threshold, "request": request}
+        if episode:
+            if episode["awaiting"]:
+                self.log("context_recovery_measured", **fields, before=episode["request"],
+                         action=episode["actions"][-1], below_threshold=tokens < threshold)
+                episode["awaiting"] = False
+            if tokens < threshold:
+                self.log("context_threshold_rearmed", **fields)
+                self.context_episode = None
+                return True
+            if len(episode["actions"]) == 2:
+                if not episode["exhausted"]:
+                    self.log("context_recovery_exhausted", **fields, reason="both recovery modes left input high")
+                    episode["exhausted"] = True
+                return True
+        elif tokens < threshold:
+            return True
+        else:
+            episode = {"actions": [], "exhausted": False, "awaiting": False}
+            self.context_episode = episode
+        episode.update(pending=True, request=request)
+        self.log("context_threshold_detected", **fields, active=active, prior_actions=episode["actions"])
+        if not active or episode["actions"]:
+            return True
+        message = (f"The most recent measured model input reached the configured {threshold:,}-token "
+                   "checkpoint. Let necessary active tools settle safely. Record useful capabilities, "
+                   "findings and unfinished work in the existing project trees. End this turn at the "
+                   "next safe boundary with compact_continue or rebase_continue and relevant focus. "
+                   "If the entire bound goal is resolved, use the usual terminal disposition.")
+        try:
+            reply = self.call("turn/steer", {"threadId": thread, "expectedTurnId": turn,
+                                            "input": [{"type": "text", "text": message}]})
+        except NativeRequestError as exc:
+            self.log("context_steer_rejected", thread=thread, turn=turn, reason=str(exc))
+        else:
+            self.log("context_steer_acknowledged", thread=thread, turn=turn, acknowledged_turn=reply.get("turnId"))
+        return True
+
     def turn_end(self, thread, expected=None, *, compact=False):
         if (thread, expected) in self.settled:
             raise RuntimeError("Native App Server reused a settled turn ID")
@@ -195,6 +269,8 @@ class AppServer:
         completed_items = set()
         received_messages = set()
         active = expected
+        check_context = not compact and getattr(self, "context_threshold", 0)
+        context_observed = False
         while True:
             event = self.pending.popleft() if self.pending else self._next()
             method, params = event.get("method"), event.get("params", {})
@@ -207,7 +283,11 @@ class AppServer:
                 if (thread, candidate) not in self.settled:
                     active = candidate
             if method == "thread/tokenUsage/updated" and params.get("turnId") == active:
-                self.log("usage", thread=thread, turn=active, usage=params["tokenUsage"], compaction=compact)
+                usage = params.get("tokenUsage")
+                self.log("usage", thread=thread, turn=active, usage=usage or {}, compaction=compact)
+                if check_context:
+                    context_observed = self.observe_context(thread, active, usage, active=True,
+                                                            observed=context_observed)
             if active is None:
                 continue
             if method in ("item/started", "item/completed") and params.get("turnId") == active:
@@ -229,6 +309,8 @@ class AppServer:
                 self.log("turn_completed", thread=thread, turn=active, status=status)
                 if status != "completed" or (compact and not completed_items):
                     raise RuntimeError(f"Native turn lacked successful completion: {status}")
+                if check_context and not context_observed:
+                    self.observe_context(thread, active, active=False)
                 if completed_items:
                     observation = compaction_sample(getattr(self, "rollouts", {}).get(thread), thread, active)
                     for item in sorted(completed_items):
@@ -415,26 +497,44 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
         request = intent(final, with_reason=True)
         if goal is not None:
             binding = refresh_binding(config, goal, server.deadline, scope, original)
+        episode = getattr(server, "context_episode", None)
+        pending = episode is not None and episode["pending"]
         if request is None:
             if goal is None:
                 server.log("stopped", reason="no continuation intent")
                 return 0
             stopped = disposition(final, cwd, binding, original, server.deadline)
             if stopped:
+                if pending:
+                    server.log("context_recovery_skipped", thread=thread, turn=turn, reason="terminal disposition")
                 server.log("stopped", goal=goal, turn=turn, acceptance_authority=False, **stopped)
                 return 0 if stopped["outcome"] == "complete" else 1
-            if reassessed:
+            if pending:
+                request = "continue", focus, "No explicit continuation after the threshold crossing"
+            elif reassessed:
                 server.log("stopped", goal=goal, turn=turn, outcome="incomplete", acceptance_authority=False,
                            reason="No supported goal disposition after reassessment")
                 return 1
-            reassessed = True
-            server.log("goal_reassessment_requested", goal=goal, thread=thread, turn=turn)
-            prompt = ("The previous turn settled without a supported disposition. Reassess the current "
-                      "bound goal and its remaining obligations, then do useful work or report an evidenced "
-                      "disposition. Select your own next focus.\n\n" + instructions)
-            continue
+            else:
+                reassessed = True
+                server.log("goal_reassessment_requested", goal=goal, thread=thread, turn=turn)
+                prompt = ("The previous turn settled without a supported disposition. Reassess the current "
+                          "bound goal and its remaining obligations, then do useful work or report an evidenced "
+                          "disposition. Select your own next focus.\n\n" + instructions)
+                continue
         reassessed = False
         action, focus, reason = request
+        if pending:
+            server.assert_rebase_ready()
+            rebase_context(config, focus, server.deadline, scope, binding)
+            available = [mode for mode in ("compact_continue", "rebase_continue")
+                         if mode not in episode["actions"]]
+            selected = action if action in available else available[0]
+            server.log("context_recovery_selected", thread=thread, turn=turn, requested=action,
+                       action=selected, focus=focus, reason=reason)
+            action = selected
+            episode["actions"].append(action)
+            episode.update(pending=False, awaiting=True)
         if action == "rebase_continue":
             if binding is None:
                 raise RuntimeError("rebase_continue requires an authorized bound goal")
@@ -482,7 +582,11 @@ def main(argv=None):
     parser.add_argument("--goal", help="existing goal ID bound for the authorized task")
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--until", required=True, help="unchanged ISO-8601 deadline with offset")
+    parser.add_argument("--context-threshold", type=int, default=DEFAULT_CONTEXT_THRESHOLD,
+                        help="single-request input tokens for a bound goal (default 64000, 0 disables)")
     args = parser.parse_args(argv)
+    if args.context_threshold < 0:
+        parser.error("--context-threshold must be nonnegative")
     process = None
     try:
         end = datetime.fromisoformat(args.until)
@@ -500,12 +604,14 @@ def main(argv=None):
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        text=True, encoding="utf-8",
                                        env={**os.environ, LIVE_EVIDENCE_ENV: str(args.evidence.resolve())})
-            server = AppServer(process, deadline, evidence)
+            server = AppServer(process, deadline, evidence,
+                               context_threshold=args.context_threshold if args.goal else 0)
             try:
                 server.call("initialize", {"clientInfo": {"name": "veriarbor-native", "version": "1"}})
                 server.send({"method": "initialized"})
                 thread = server.start_thread(cwd)
                 server.log("started", thread=thread, project=project["project_id"], deadline=args.until,
+                           context_threshold=server.context_threshold,
                            model=server.thread_settings.get("model"),
                            reasoning=server.thread_settings.get("reasoningEffort"))
                 return continue_task(server, thread, cwd, config, task, until=args.until, goal=args.goal)

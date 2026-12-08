@@ -39,6 +39,8 @@ $base = $v.state.nodes.inventory.agent_update.ref
 
 原生工作由 `veriarbor-codex --config <配置> --task <任务> --goal root --until <绝对带时区截止时间> --evidence <新日志>` 启动。在选择下一种接续前，可按需运行 `python -m veriarbor.resource_sample --live`，读取最近请求、当前线程、最近压缩或独立接续及可知的剩余时间。费用、未观测调用和模型内部状态保持未知。自然回合末尾发送一条 JSON，例如 `{"veriarbor":"continue","focus":["goal:review"],"reason":"尚需一次消费者回归"}`；同一格式可用 `compact_continue` 或 `rebase_continue`。工具链结算后再发。终止格式见[原生线程绑定](#在-codex-原生线程中绑定目标)。
 
+绑定目标的 launcher 默认在单次已观测输入达到 64,000 Token 时要求收缩，包含缓存输入。用 `--context-threshold` 设置阈值，`0` 关闭。活动回合收到原生引导后，Agent 在安全边界记录可复用成果和未完成工作，并选择压缩或独立接续。launcher 等回合及相关工具和效果结算后执行；合法终止直接结束。每轮触发最多尝试现有两种方式，实际后续请求降到阈值以下才重新启用。日志分别记录检测、引导答复、回合结算、原生收缩和后续观测。阈值可能在结算过程中被超过。
+
 ## 普通项目研发
 
 在项目使用的 Python 3.11+ 环境安装 VeriArbor。运行 `python -m veriarbor.onboarding --output ./veriarbor-guide`，可显式导出 [接入 Skill](../.agents/skills/veriarbor-usage/SKILL.md)、[AGENTS.md 模板](templates/VERIARBOR_AGENTS.md)、`examples/local-project.json` 和本指南。让配置中的 `workspace` 指向现有项目工作区，`run_root` 指向项目自己的存储。相对路径从配置文件所在目录解析。

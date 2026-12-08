@@ -28,6 +28,10 @@ progress and necessary quality. The Agent adjusts methods based on evidence
 within the existing user requirements and budget authority.
 Use the project goal, current gaps and valid capabilities to choose work. Improve
 how you combine existing capabilities and native Runtime tools as results warrant.
+When an existing capability's interface, inputs, conditions and authorization are
+known, run it directly through its CLI or Runtime tool. Combine compatible checks
+in one process and retain their actual outputs and failures. Use a small probe
+when applicability is uncertain, and reserve model reasoning for unresolved work.
 At settled phase boundaries, use the focused trees, capability interfaces and
 evidence to decide whether the next phase can start in an independent native thread.
 Keep methods worth inheriting in the existing project Work, feedback, capability

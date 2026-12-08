@@ -69,6 +69,89 @@ def test_turn_uses_only_issued_final_message():
         client.turn_end("ours", "current")
 
 
+def threshold_client():
+    client = native.AppServer.__new__(native.AppServer)
+    client.context_threshold = 64_000
+    client.context_episode = None
+    client.rollouts = {}
+    client.settled = set()
+    client.open_items = set()
+    client.open_processes = set()
+    client.uncertain_calls = set()
+    client.agents = {}
+    client.evidence = StringIO()
+    return client
+
+
+def usage(current, total=100_000):
+    return {"last": {"inputTokens": current, "cachedInputTokens": min(50_000, current)},
+            "total": {"inputTokens": total}}
+
+
+@pytest.mark.parametrize("crossing,rejected", [(64_000, False), (65_000, True)])
+def test_threshold_steers_once_while_tool_remains_active(crossing, rejected):
+    client = threshold_client()
+    item = {"type": "commandExecution", "id": "tool"}
+    client.pending = deque([
+        msg("thread/tokenUsage/updated", turnId="current", tokenUsage=usage(63_999)),
+        msg("thread/tokenUsage/updated", turnId="current", tokenUsage={}),
+        msg("item/started", turnId="current", item=item),
+        msg("thread/tokenUsage/updated", turnId="current", tokenUsage=usage(crossing)),
+        msg("thread/tokenUsage/updated", turnId="current", tokenUsage=usage(crossing)),
+        msg("item/completed", turnId="current", item=item),
+        msg("turn/completed", turn={"id": "current", "status": "completed"}),
+    ])
+
+    def steer(method, params):
+        assert method == "turn/steer" and params["expectedTurnId"] == "current"
+        with pytest.raises(RuntimeError, match="unsettled"):
+            client.assert_rebase_ready()
+        if rejected:
+            raise native.NativeRequestError("turn no longer active")
+        return {"turnId": "current"}
+
+    client.call = steer
+    client.turn_end("ours", "current")
+    client.assert_rebase_ready()
+    events = [row["event"] for row in map(json.loads, client.evidence.getvalue().splitlines())]
+    assert events.count("context_threshold_detected") == 1
+    assert events.index("context_steer_rejected" if rejected else "context_steer_acknowledged") < events.index("turn_completed")
+
+
+def test_threshold_falls_back_to_actual_same_turn_response(tmp_path):
+    client = threshold_client()
+    rollout = tmp_path / "rollout.jsonl"
+    rollout.write_text(json.dumps({"type": "token_usage_record", "payload": {
+        "thread_id": "ours", "turn_id": "current", "response_id": "r1",
+        "usage": {"input_tokens": 64_001, "cached_input_tokens": 60_000}}}) + "\n")
+    client.rollouts["ours"] = str(rollout)
+    assert not client.observe_context("ours", "old", usage(0), active=False)
+    assert client.observe_context("ours", "current", usage(64_001, total=10), active=False)
+    event = json.loads(client.evidence.getvalue())
+    assert event["request"]["response_id"] == "r1" and event["request"]["source"] == "codex_rollout"
+
+
+def test_recovery_stays_debounced_and_only_measured_drop_rearms():
+    client = threshold_client()
+    client.observe_context("ours", "first", usage(65_000), active=False)
+    episode = client.context_episode
+    for turn, action in [("second", "compact_continue"), ("third", "rebase_continue")]:
+        episode["actions"].append(action)
+        episode.update(pending=False, awaiting=True)
+        assert not client.observe_context("ours", turn, usage(0), active=False)
+        assert episode["awaiting"]
+        client.observe_context("ours", turn, usage(66_000), active=False)
+    assert episode["exhausted"] and not episode["pending"]
+    client.observe_context("ours", "third", usage(67_000), active=False)
+    client.observe_context("ours", "third", usage(63_999), active=False)
+    assert client.context_episode is None
+    client.observe_context("ours", "third", usage(64_000), active=False)
+    events = [row["event"] for row in map(json.loads, client.evidence.getvalue().splitlines())]
+    assert events.count("context_recovery_exhausted") == 1
+    assert events.count("context_threshold_rearmed") == 1
+    assert events.count("context_threshold_detected") == 3
+
+
 class Server:
     def __init__(self, *finals, turns=None):
         self.deadline = time.monotonic() + 30
@@ -94,6 +177,35 @@ class Server:
 
 def signal(action):
     return json.dumps({"veriarbor":action,"work_id":"job"})
+
+
+@pytest.mark.parametrize("final,outcome", [
+    (signal("continue"), "compact"), ("plain intermediate result", "compact"),
+    (None, "terminal"), (signal("continue"), "unsettled"),
+])
+def test_threshold_honors_bound_disposition_and_settlement(monkeypatch, tmp_path, final, outcome):
+    binding = {"workspace": str(tmp_path), "project_goal": "deliver", "constraints": {},
+               "requirements": {}, "goal": {"goal": "deliver"}}
+    monkeypatch.setattr(native, "goal_binding", lambda *args: (("project", "run"), binding))
+    monkeypatch.setattr(native, "project_scope", lambda *args: ("project", "run"))
+    monkeypatch.setattr(native, "rebase_context", lambda *args: None)
+    (tmp_path / "result.txt").write_text("delivered")
+    terminal = json.dumps({"veriarbor": "stop", "outcome": "complete", "reason": "done",
+                           "requirements": [], "evidence": ["result.txt"]})
+    client = Server(terminal if final is None else final, terminal)
+    client.context_episode = {"pending": True, "actions": []}
+
+    def check():
+        if outcome == "unsettled":
+            raise RuntimeError("Native handoff has unsettled tool calls")
+
+    client.assert_rebase_ready = check
+    if outcome == "unsettled":
+        with pytest.raises(RuntimeError, match="unsettled"):
+            native.continue_task(client, "ours", tmp_path, Path("config.json"), "original", goal="root")
+    else:
+        assert native.continue_task(client, "ours", tmp_path, Path("config.json"), "original", goal="root") == 0
+    assert client.methods.count("thread/compact/start") == (outcome == "compact")
 
 
 def test_continuation_allows_optional_bounded_agent_reason():
