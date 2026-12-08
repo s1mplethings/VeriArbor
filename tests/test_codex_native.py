@@ -70,9 +70,8 @@ def test_turn_uses_only_issued_final_message():
 
 
 class Server:
-    deadline = time.monotonic()+30
-
     def __init__(self, *finals, turns=None):
+        self.deadline = time.monotonic() + 30
         self.methods=[]
         self.finals=iter(finals)
         self.prompts=[]
