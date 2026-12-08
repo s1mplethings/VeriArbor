@@ -143,3 +143,45 @@ def test_missing_timestamp_still_enforces_single_thread(tmp_path):
     )
     with pytest.raises(ValueError, match="different threads"):
         sample_codex_rollout(path)
+
+
+def test_active_launcher_prefers_rollout_and_recovers_exact_compaction_cost(tmp_path, capsys, monkeypatch):
+    from veriarbor.resource_sample import LIVE_EVIDENCE_ENV
+
+    path = tmp_path / "rollout.jsonl"
+    compact_use = {"input_tokens": 23086, "cached_input_tokens": 15488, "output_tokens": 633}
+    work_use = {"input_tokens": 123, "cached_input_tokens": 100, "output_tokens": 7}
+    totals = {key: value + work_use[key] for key, value in compact_use.items()}
+    work = usage_record(THIRD, "now", "work-response", work_use, totals)
+    compact = usage_record(SECOND, "compact", "compact-response", compact_use, compact_use)
+    for row, usage in ((compact, compact_use), (work, work_use)):
+        row["payload"]["usage"] = usage
+    write_rollout(path, compact, work, work)
+    log = tmp_path / "native.jsonl"
+    write_rollout(log, {"event": "native_rollout", "thread": "thread-a", "path": str(path)},
+                  {"event": "started", "thread": "thread-a", "deadline": "2099-12-01T19:00:00+00:00"},
+                  {"event": "usage", "thread": "thread-a", "turn": "compact", "compaction": True,
+                   "usage": {"last": {"inputTokens": 0, "outputTokens": 0}}},
+                  {"event": "native_compaction_completed", "thread": "thread-a", "turn": "compact"},
+                  {"event": "native_turn_started", "thread": "thread-a", "turn": "now"},
+                  {"event": "usage", "thread": "thread-a", "turn": "now", "time": THIRD,
+                   "usage": {"last": {"inputTokens": 123}, "modelContextWindow": 475000}})
+    monkeypatch.setenv(LIVE_EVIDENCE_ENV, str(log))
+    assert main(["--live"]) == 0
+    view = json.loads(capsys.readouterr().out)
+    assert view["active_turn_id"] == "now"
+    assert view["remaining_seconds"] > 0
+    assert view["model_context_window"] == 475000
+    assert view["recent_input_tokens"] == [23086, 123]
+    assert view["latest_request"]["noncached_input_tokens"] == 23
+    assert view["observed_responses"] == 2 and view["thread_tokens"]["input_tokens"] == 23209
+    assert view["last_compaction"]["tokens"]["input_tokens"] == 23086
+    assert view["last_compaction"]["response_id"] == "compact-response"
+
+    write_rollout(path, usage_record(SECOND, "compact", "foreign", compact_use, compact_use, thread="foreign"))
+    assert main(["--live"]) == 0
+    view = json.loads(capsys.readouterr().out)
+    assert view["source"]["kind"] == "codex_app_server"
+    assert view["latest_request"]["input_tokens"] == 123
+    assert view["thread_tokens"]["input_tokens"] is None
+    assert view["last_compaction"]["tokens"]["input_tokens"] is None

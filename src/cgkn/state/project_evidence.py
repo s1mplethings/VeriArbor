@@ -553,10 +553,12 @@ def _validate_resource_refs(store, workspace, refs):
 
 
 def _observation_evidence(observation):
-    if (not isinstance(observation, dict)
-            or observation.keys() - {'kind', 'measurements', 'conditions', 'limitations', 'uncertainty', 'evidence'}
-            or observation.get('kind') not in ('observed', 'hypothesis')):
-        raise ValueError('invalid project observation')
+    if not isinstance(observation, dict) or observation.get('kind') not in ('observed', 'hypothesis'):
+        raise ValueError('invalid project observation: use an object with kind observed or hypothesis')
+    allowed = {'kind', 'measurements', 'conditions', 'limitations', 'uncertainty', 'evidence'}
+    if extra := observation.keys() - allowed:
+        raise ValueError(f'invalid project observation fields: {", ".join(sorted(extra))}. '
+                         f'Allowed fields: {", ".join(sorted(allowed))}')
     for field in ('conditions', 'limitations'):
         values = observation.get(field, [])
         if not isinstance(values, list) or not all(isinstance(value, str) and value.strip() for value in values):

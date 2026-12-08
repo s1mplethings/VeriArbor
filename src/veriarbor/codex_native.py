@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import queue
 import subprocess
 import sys
@@ -12,12 +13,17 @@ from pathlib import Path
 from threading import Thread
 from time import monotonic
 
+from .resource_sample import LIVE_EVIDENCE_ENV, compaction_sample
+
 
 INSTRUCTIONS = """You own this task until complete, blocked or stopped. Work normally using native tools.
 At a useful boundary, record any durable changes in the existing project authorities.
 If work should continue, end the turn with a final message containing only
 {"veriarbor":"compact_continue","focus":["goal:goal-id","capability:capability-id"]} to request
 native compaction and continuation, or use "continue" to continue without compaction.
+At a settled work boundary you can run `python -m veriarbor.resource_sample --live`
+for measured usage before choosing. Optionally add a short "reason" to the same JSON
+with the remaining work and any observations that affected your choice.
 Use existing goal, node, capability or Work selectors relevant to the next action.
 Choose the next work yourself, within the original authorization and deadline.
 An ordinary final message, failure or interruption ends automatic continuation.
@@ -47,13 +53,16 @@ def valid_selector(selector):
             and key == key.strip() and not any(ord(char) < 32 for char in key))
 
 
-def intent(text):
+def intent(text, *, with_reason=False):
     try:
         value = json.loads(text)
     except (TypeError, ValueError):
         return None
     if not isinstance(value, dict) or value.get("veriarbor") not in (
             "continue", "compact_continue", "rebase_continue"):
+        return None
+    reason = value.pop("reason", "")
+    if not isinstance(reason, str) or len(reason) > 600:
         return None
     if value.keys() == {"veriarbor", "focus"}:
         focus = value["focus"]
@@ -63,7 +72,8 @@ def intent(text):
         return None
     if not isinstance(focus, list) or not focus or not all(map(valid_selector, focus)):
         return None
-    return value["veriarbor"], tuple(dict.fromkeys(focus))
+    request = value["veriarbor"], tuple(dict.fromkeys(focus))
+    return (*request, reason.strip()) if with_reason else request
 
 
 class AppServer:
@@ -79,6 +89,7 @@ class AppServer:
         self.uncertain_calls = set()
         self.agents = {}
         self.thread_settings = None
+        self.rollouts = {}
         self.number = 0
         Thread(target=self._read, daemon=True).start()
 
@@ -141,7 +152,11 @@ class AppServer:
                 not {"cwd", "sandbox", "approvalPolicy"} <= settings.keys()):
             raise RuntimeError("Native Runtime settings could not be preserved during rebase")
         self.thread_settings = settings
-        return thread["id"]
+        thread_id = thread["id"]
+        if isinstance(thread.get("path"), str) and Path(thread["path"]).is_absolute():
+            self.rollouts[thread_id] = thread["path"]
+            self.log("native_rollout", thread=thread_id, path=thread["path"])
+        return thread_id
 
     def assert_rebase_ready(self):
         unsettled = {key: status for key, status in self.agents.items()
@@ -192,7 +207,7 @@ class AppServer:
                 if (thread, candidate) not in self.settled:
                     active = candidate
             if method == "thread/tokenUsage/updated" and params.get("turnId") == active:
-                self.log("usage", thread=thread, turn=active, usage=params["tokenUsage"])
+                self.log("usage", thread=thread, turn=active, usage=params["tokenUsage"], compaction=compact)
             if active is None:
                 continue
             if method in ("item/started", "item/completed") and params.get("turnId") == active:
@@ -214,8 +229,11 @@ class AppServer:
                 self.log("turn_completed", thread=thread, turn=active, status=status)
                 if status != "completed" or (compact and not completed_items):
                     raise RuntimeError(f"Native turn lacked successful completion: {status}")
-                for item in sorted(completed_items):
-                    self.log("native_compaction_completed", thread=thread, turn=active, item=item)
+                if completed_items:
+                    observation = compaction_sample(getattr(self, "rollouts", {}).get(thread), thread, active)
+                    for item in sorted(completed_items):
+                        self.log("native_compaction_completed", thread=thread, turn=active,
+                                 item=item, observation=observation)
                 return final
 
 
@@ -377,6 +395,7 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
     if until is not None:
         instructions += f"\nThe authorized runtime deadline is {until}."
     prompt = original_task + "\n\n" + instructions
+    focus = (f"goal:{goal}",) if goal else ()
     while True:
         if binding is not None:
             goal_context = {"original": original, "current": binding} if binding != original else {"current": binding}
@@ -387,12 +406,13 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
         if turn in issued_turns:
             raise RuntimeError("Native App Server reused an issued turn ID")
         issued_turns.add(turn)
+        server.log("native_turn_started", thread=thread, turn=turn, goal=goal, focus=focus)
         final = server.turn_end(thread, turn)
         if rebase_from is not None:
             server.log("native_rebase_completed", thread=thread, previous_thread=rebase_from,
                        turn=turn, project=scope[0], run=scope[1], goal=goal)
             rebase_from = None
-        request = intent(final)
+        request = intent(final, with_reason=True)
         if goal is not None:
             binding = refresh_binding(config, goal, server.deadline, scope, original)
         if request is None:
@@ -414,7 +434,7 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
                       "disposition. Select your own next focus.\n\n" + instructions)
             continue
         reassessed = False
-        action, focus = request
+        action, focus, reason = request
         if action == "rebase_continue":
             if binding is None:
                 raise RuntimeError("rebase_continue requires an authorized bound goal")
@@ -430,7 +450,7 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
             rebase_from = previous
             server.log("native_rebase_started", thread=thread, previous_thread=previous, previous_turn=turn,
                        project=scope[0], run=scope[1], goal=goal, focus=focus, head=binding["head"],
-                       deadline=until, context_identity=view["state_identity"],
+                       deadline=until, context_identity=view["state_identity"], reason=reason,
                        task_sha256=hashlib.sha256(original_task.encode("utf-8")).hexdigest())
             prompt = ("Resume this authorized task at the settled phase boundary. Use the current focused "
                       "project state below to identify remaining work and reuse the existing results. "
@@ -442,8 +462,9 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
         if scope != (project, run):
             raise RuntimeError("Project scope changed during continuation")
         server.log("continuation_requested", action=action, focus=focus, project=project, run=run,
-                   thread=thread, turn=turn)
+                   thread=thread, turn=turn, goal=goal, reason=reason)
         if action == "compact_continue":
+            server.log("native_compaction_requested", thread=thread, previous_turn=turn, goal=goal, focus=focus)
             server.call("thread/compact/start", {"threadId": thread})
             server.turn_end(thread, compact=True)
             if goal is not None:
@@ -477,7 +498,8 @@ def main(argv=None):
         with args.evidence.open("x", encoding="utf-8") as evidence:
             process = subprocess.Popen(["codex", "app-server", "--stdio"], cwd=cwd,
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                       text=True, encoding="utf-8")
+                                       text=True, encoding="utf-8",
+                                       env={**os.environ, LIVE_EVIDENCE_ENV: str(args.evidence.resolve())})
             server = AppServer(process, deadline, evidence)
             try:
                 server.call("initialize", {"clientInfo": {"name": "veriarbor-native", "version": "1"}})

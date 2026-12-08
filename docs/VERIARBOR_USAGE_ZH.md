@@ -1,5 +1,44 @@
 # 外部项目接入与使用
 
+## 普通接入速查
+
+在项目工作区将 `$cfg` 设为已有配置的路径。首次使用空 Store 时运行 `python -m veriarbor start --config $cfg`。
+
+```powershell
+$cfg = '../project.json'
+python -m veriarbor status --config $cfg --focus goal:root --brief
+# 发现候选时在本地把状态筛成接口索引
+$view = python -m veriarbor status --config $cfg | ConvertFrom-Json -AsHashtable
+$view.state.nodes.Values | ForEach-Object {
+    [pscustomobject]@{ id=$_.id; summary=$_.agent_update.summary; version=$_.agent_update.revision }
+}
+python -m veriarbor status --config $cfg --focus node:inventory
+python -m veriarbor status --config $cfg --focus node:inventory --resources
+python -m veriarbor status --config $cfg --full --evidence $ref.path $ref.sha256
+```
+
+将 `inventory` 换为实际 ID。已知 Work 时也可直接聚焦 `work:<ID>`。先用摘要发现候选；已有能力读取 Port、版本、限制和引用。只有当前假设依赖实现细节时再读必要源码。最后一条中的 `$ref` 是已有记录的 `ref` 或 `evidence_refs` 中的哈希引用，可加 `--output <新文件>`。
+
+将下列各行分别保存为 JSON 文件，用 `python -m veriarbor record --config $cfg --record <文件>` 写入。按引用顺序登记目标、能力、Work、反馈。示例中的 `inventory.py` 和 `probe.json` 须先在项目工作区存在。最后两条的 `$sha` 和 `$base` 下文给出。
+
+```jsonl
+{"kind":"goal","id":"review","summary":"核对库存变化","parent":"root","status":"open"}
+{"kind":"capability","id":"inventory","summary":"按库位标准化库存","goal_refs":["review"],"revision":"1","entrypoint":"inventory.py","ports":{"normalize":{"input":"rows","output":"库存映射"}},"limits":["重复库位取最后一条"],"status":"ready"}
+{"kind":"work","id":"current-review","goal_refs":["review"],"capability_refs":["inventory"],"status":"in_progress"}
+{"kind":"feedback","id":"duplicate-bin","summary":"样例中规范化的同名库位取最后一条","capability_refs":["inventory"],"applies_to":{"inventory":"1"},"status":"done","decision_relevant":true,"observation":{"kind":"observed","conditions":["两个同名库位输入"],"measurements":{"final_quantity":7},"limitations":["只验证了这一组输入"],"evidence":[{"path":"probe.json","sha256":"<替换为 $sha>"}]}}
+{"kind":"capability","id":"inventory","summary":"标准化库存，第二版","revision":"2","entrypoint":"inventory.py","ports":{"normalize":{"input":"rows","output":"库存映射"}},"status":"ready","base_ref":{"path":"<复制 $base.path>","sha256":"<复制 $base.sha256>"}}
+```
+
+```powershell
+$sha = (Get-FileHash -LiteralPath probe.json -Algorithm SHA256).Hash.ToLowerInvariant()
+$v = python -m veriarbor status --config $cfg --focus node:inventory | ConvertFrom-Json -AsHashtable
+$base = $v.state.nodes.inventory.agent_update.ref
+```
+
+用当前记录的 `ref` 作为目标或能力结构修订的 `base_ref`。实现换版时重新声明适用的入口、产物、Port 和状态。观测字段为 `kind`、`conditions`、`measurements`、`limitations`、`uncertainty` 和 `evidence`。需要修订同一观察时沿用 ID，假设另记。
+
+原生工作由 `veriarbor-codex --config <配置> --task <任务> --goal root --until <绝对带时区截止时间> --evidence <新日志>` 启动。在选择下一种接续前，可按需运行 `python -m veriarbor.resource_sample --live`，读取最近请求、当前线程、最近压缩或独立接续及可知的剩余时间。费用、未观测调用和模型内部状态保持未知。自然回合末尾发送一条 JSON，例如 `{"veriarbor":"continue","focus":["goal:review"],"reason":"尚需一次消费者回归"}`；同一格式可用 `compact_continue` 或 `rebase_continue`。工具链结算后再发。终止格式见[原生线程绑定](#在-codex-原生线程中绑定目标)。
+
 ## 普通项目研发
 
 在项目使用的 Python 3.11+ 环境安装 VeriArbor。运行 `python -m veriarbor.onboarding --output ./veriarbor-guide`，可显式导出 [接入 Skill](../.agents/skills/veriarbor-usage/SKILL.md)、[AGENTS.md 模板](templates/VERIARBOR_AGENTS.md)、`examples/local-project.json` 和本指南。让配置中的 `workspace` 指向现有项目工作区，`run_root` 指向项目自己的存储。相对路径从配置文件所在目录解析。
@@ -33,6 +72,18 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 ### 项目记录的当前来源和适用范围
 
 阶段切换提供一次判断机会。Agent 根据下一步仍需要的细节、活动工具和恢复成本，选择继续会话或请求原生压缩。容量保护仍由 Runtime 负责。支持 App Server 的客户端可在该线程空闲时发出 `thread/compact/start`，等原生压缩项和回合完成后接着工作。只有发起请求回执时，仍需观察完成事件。恢复从依附目标、当前差距、相关能力与必要原件开始，API 决策继续使用其独立的动态上下文。
+
+#### 接续选择与关键测试留证
+
+先估计接续后还需多少请求，以及旧实验、原始工具结果和未决问题是否仍参与判断。同一研究即将完成或仍需细节时保持会话。还要沿原问题工作且大量过程信息已失去用途时，可在结算后尝试原生压缩。注意力转移且目标、能力、反馈和原件足以恢复时，可用独立线程。比较从决策边界到同等交付的完整成本，包含压缩请求、初始化、缓存变化、重新读取、返工和验证。
+
+熟知的能力先看版本、Port、入口、限制和证据。对已存在但陌生的能力，先在本地筛选简短能力索引，再聚焦候选及实际证据。研究中的能力保留当前假设、在用材料和未决问题。缺少记录时，按任务边界查找项目、Skill 或工具，验证候选。对声明与实际行为不一致的 Port，先以微型调用确认接口，再引用原件修订适用版本的认识。
+
+涉及 Veri 机制、上下文效率、交接、复用或科研效率的关键测试，使用现有证据目录或 Store 保存目的、比较条件、源码与项目状态身份、模型与推理设置、原始输入、独立标准、运行入口、结果与反例、实测资源和未验证范围。用路径及 SHA-256 引用关键原件。
+
+对接续测试另留 Thread、Turn、时间、目标、注意力、前后实际投影、实际发送的启动输入、当时的已知和未知，以及当事 Agent 陈述的理由或实验分配方式。记录实际请求和完成事件、接续阶段的可见计量、重新读取、能力发现与调用、错误和返工。对只可从外部观测的部分注明取样口径，计量不可见时记录为未知。后补分析和运行时输入分别标记。敏感原始日志仅在本地留存，默认模型输入只引用完成当前任务所需的原件。
+
+原生压缩事件可用于确认完成时间。计量使用本地 rollout 中与压缩 Turn 对应的记录，可用 `python -m veriarbor.resource_sample <ROLLOUT> --turn <TURN_ID>` 核对。App Server 的实时用量通知可能只反映压缩后的上下文大小；本轮实测中，通知的输入和输出均为零，同一 Turn 的 rollout 仍记录了独立的压缩请求及用量。
 
 #### 在 Codex 原生线程中绑定目标
 

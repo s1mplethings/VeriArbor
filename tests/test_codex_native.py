@@ -96,6 +96,13 @@ def signal(action):
     return json.dumps({"veriarbor":action,"work_id":"job"})
 
 
+def test_continuation_allows_optional_bounded_agent_reason():
+    request = {"veriarbor": "continue", "focus": ["goal:root"], "reason": "One test remains"}
+    assert native.intent(json.dumps(request), with_reason=True) == (
+        "continue", ("goal:root",), "One test remains")
+    assert native.intent(json.dumps({**request, "reason": "x" * 601})) is None
+
+
 def test_direct_focus_and_repeated_work_pointer(monkeypatch):
     scopes = []
 

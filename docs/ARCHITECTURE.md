@@ -98,6 +98,12 @@ Small bug fixes need only a short record. After implementation, compare code,
 schema and tests on the captured source identity. A document cannot authorize
 effects, change frozen requirements/checkers, settle UNKNOWN or prove PASS.
 
+For key mechanism, continuity, capability reuse and efficiency tests, retain
+independently verifiable inputs, outputs, observations and resource evidence as
+part of delivery. Keep raw logs in their authorized location and cite their
+identity. A later decision can read the relevant evidence on demand. See the
+[test evidence guidance](VERIARBOR_USAGE_ZH.md#接续选择与关键测试留证).
+
 Authority ownership: project purpose belongs to PROJECT_OVERVIEW_ZH; frozen
 protocols to CORE_GOVERNANCE_V1; capability contracts to
 CAPABILITY_GATES_AND_SKILLS; pure policy limits to ALGORITHM, PORT_COMPATIBILITY
