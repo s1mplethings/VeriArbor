@@ -15,16 +15,18 @@ to extend available models and execution resources. Measure its input handling
 separately from native session compaction or continuation. Decide whether
 delegation pays for itself, which available model to use, and
 how many branches to start. Consult the actual project experience and usage
-with `status --focus work:<ID> --resources`. Compare task outcomes and usage
+with `status --focus node:<ID> --resources`. Compare task outcomes and usage
 from comparable previous work before choosing a model. Use a fresh project
 configuration's scoped status for each project. The model and concurrency are
 supplied by the calling Agent.
 
 ## Context and feedback
 
-For a fresh decision, use `--config <project-config> --focus work:<ID>` with
+For a fresh decision, use `--config <project-config> --focus node:<ID>` with
 the UTF-8 task and applicable observations on stdin. The adapter reads the
-current Project Head and scope for each decision. Use `--full` for complete
+current Project Head, goals, capabilities and scoped feedback for each decision.
+Select `goal:<ID>` or `node:<ID>` directly, or use a Work pointer to resolve
+its linked tree entries. Use `--full` for complete
 current state, `--resources` to resolve selected usage evidence, or omit
 `--config` and supply authorized excerpts when only certain fields may leave
 the project. Check the local status before sending sensitive material. Remote
@@ -33,9 +35,9 @@ usage references with `record`. A peer can write feedback keyed to the receiving
 capability. The recipient reads it in its next scoped decision. Use `--audit`
 when formal evidence is required.
 
-A Work-focused decision includes short references to related active and
-completed Work. Read the selected artifact or original observation if the
-reference does not suffice. Keep measurements and their conditions together.
+Read the selected artifact or original observation when you need more detail.
+Historical Work text is available from local `status --full --evidence`.
+Keep measurements and their conditions together.
 Feedback pinned with `applies_to` leaves the default view when a required
 capability revision changes. Before writing shared state, use the current `ref`
 as `base_ref` so an intervening update is reported to the caller.
@@ -53,8 +55,13 @@ published rates for the selected model, service tier and context size.
 
 ```powershell
 Get-Content -Raw -Encoding utf8 task.txt |
-  veriarbor-openai responses --project <project-id> --config <path> --focus work:<ID> --model <model> --max-output 192
+  veriarbor-openai responses --project <project-id> --config <path> --focus node:<ID> --model <model> --max-output 192
 ```
+
+Pin the model snapshot reported by inventory when exact model identity is
+required. A returned alias can resolve to a dated model even when the receipt
+records a completed response, and the CLI then exits nonzero on the binding
+check. Read the receipt before deciding whether any retry is needed.
 
 Set the Windows pipeline output encoding to UTF-8. Independent calls can run concurrently from
 the invoking Agent and share the same ledger. This path sends one text-only
