@@ -1,21 +1,18 @@
 # VeriArbor
 
-**A harness that strengthens an existing Agent's long-term working ability.**
+**A project-native framework for growing verifiable goals, capabilities, and implementations.**
 
 [产品边界与项目简介](docs/PROJECT_OVERVIEW_ZH.md) ·
 [Architecture](docs/ARCHITECTURE.md) ·
 [Experimental API](docs/PUBLIC_API.md)
 
-VeriArbor is a **harness** — adaptive, growable and verifiable — not a general
-Agent, a new coding Agent, or a control framework. Under bounded resources it
-lets an Agent keep producing verifiable correct results through goal management,
-capability accumulation, contract isolation, result reuse, independent
-acceptance and long-term learning.
+Each project owns its goals, capability contracts, implementation, feedback and
+evidence. Agents and runtimes are replaceable resources. They use the project's
+current goals and interfaces to research, build, replace and verify real
+capabilities. Those changes grow the project and its VeriArbor instance together.
 
-与普通 Agent 的区别：VeriArbor 不代替 Agent 决定每一步如何工作，而是在必要可靠性
-边界内增强 Agent 的长期工作能力 —— 维护用户目标、能力契约、成果身份、独立验收与
-长期经验，把读取、编辑、执行、测试、调试、方法选择等普通工作留给 Agent 及成熟
-Runtime / Skill / MCP / 工具。
+项目按真实目标组织能力，通过现有入口生产和消费实际成果。Agent 自主选择工作方法，
+项目持续保留可验证的契约、证据和有效认识。独立验收及已有授权继续由原权威负责。
 
 **VeriArbor 明确不做什么**：通用代码编辑器、终端执行框架、文件操作系统、Agent Loop、
 代码调试系统、任务计划生成器、Skill / MCP / 工具 / 子 Agent 管理平台、上下文压缩系统、

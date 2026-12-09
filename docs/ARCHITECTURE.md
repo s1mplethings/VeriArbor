@@ -122,6 +122,16 @@ Work supplies optional active references, and linked feedback carries scoped
 evidence and reusable operating observations. The formal execution planner
 remains on the explicit strict path.
 
+The project owns the implementation and its current capability and consumer
+relationships. Ordinary product entry points can consume a Port directly.
+Native launch, rebase and recovery and configured Responses share the short
+instruction in `veriarbor.onboarding`. The native launcher binds the effective
+goal independently of information focus. For bound Responses and fresh native
+threads, discovery provides navigation and a focused use view supplies the
+current interface, applicable findings and evidence references. The research
+view expands details on demand. External sessions obtain their scope from the
+caller or project rules supported by their Runtime.
+
 The [Growth Model](VERI_GROWTH_MODEL.md) defines current project structure,
 growth, information flow and continuity semantics.
 

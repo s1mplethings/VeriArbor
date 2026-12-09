@@ -557,14 +557,20 @@ def _ordinary_project(config_path, command):
     return config, workspace, store, run, head, selected, records, initialized
 
 
-def project_decision_context(config_path, *, focus=(), full=False, resources=False):
+def project_decision_context(config_path, *, focus=(), full=False, resources=False, operational=False):
     """Read the current ordinary project view for one new Provider decision."""
     if full and focus:
         raise ValueError('Select --focus or --full')
     config, _, store, run, head, selected, records, _ = _ordinary_project(config_path, 'status')
+    if full:
+        detail = 'full'
+    elif operational:
+        detail = 'use' if focus else 'discover'
+    else:
+        detail = 'focused' if focus else 'overview'
     return project_work_context(store, config, run, records, focus=focus,
-                                detail='full' if full else 'focused' if focus else 'overview',
-                                formal=selected, head=head, resources=resources, decision=not full)
+                                detail=detail, formal=selected, head=head, resources=resources,
+                                decision=not full)
 
 
 def _project_navigation_node(node):

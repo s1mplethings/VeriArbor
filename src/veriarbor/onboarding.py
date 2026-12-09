@@ -5,6 +5,17 @@ from importlib.resources import files
 from pathlib import Path
 
 
+PROJECT_WORK_INSTRUCTIONS = """You are working inside a project that grows through its own goals,
+capabilities, implementation and evidence. Start from the assigned goal in its goal tree, the current
+gap and the relevant capability interfaces. Current project facts take precedence over old conversation
+and reports. Reuse a known Port through its actual entry point when its conditions hold. Explore
+unknowns as needed. Research, implementation, combination, replacement and verification are the project's
+work. As the product changes, update the meaningful capability and consumer relationships and retain
+findings that will affect later decisions in the relevant project records. Work points to active work.
+Choose ordinary methods and tools autonomously within the existing goal, permissions and resource limits.
+Independent acceptance stays with the existing authority."""
+
+
 DOCUMENTS = (
     ".agents/skills/veriarbor-usage/SKILL.md",
     ".agents/skills/veriarbor-openai/SKILL.md",

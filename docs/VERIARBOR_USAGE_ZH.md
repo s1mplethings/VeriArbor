@@ -1,18 +1,18 @@
-# 外部项目接入与使用
+# 项目日常研发与接入
 
 ## 普通接入速查
 
-在项目工作区将 `$cfg` 设为已有配置的路径。首次使用空 Store 时运行 `python -m veriarbor start --config $cfg`。
+在项目工作区将 `$cfg` 设为已有配置的路径。新项目按下节设置配置并初始化一次。已有项目直接沿用原配置和 Store。用户任务可以只写“继续改善报告的来源定位，验证跨页样本。”项目规则、双树和证据提供其余工作背景。
 
 ```powershell
 $cfg = '../project.json'
 python -m veriarbor status --config $cfg --focus goal:root --brief
 # 发现候选时在本地把状态筛成接口索引
-$view = python -m veriarbor status --config $cfg | ConvertFrom-Json -AsHashtable
+$view = python -m veriarbor status --config $cfg --view discover | ConvertFrom-Json -AsHashtable
 $view.state.nodes.Values | ForEach-Object {
     [pscustomobject]@{ id=$_.id; summary=$_.agent_update.summary; version=$_.agent_update.revision }
 }
-python -m veriarbor status --config $cfg --focus node:inventory
+python -m veriarbor status --config $cfg --view use --focus capability:inventory
 python -m veriarbor status --config $cfg --focus node:inventory --resources
 python -m veriarbor status --config $cfg --full --evidence $ref.path $ref.sha256
 ```
@@ -39,19 +39,29 @@ $base = $v.state.nodes.inventory.agent_update.ref
 
 原生工作由 `veriarbor-codex --config <配置> --task <任务> --goal root --until <绝对带时区截止时间> --evidence <新日志>` 启动。在选择下一种接续前，可按需运行 `python -m veriarbor.resource_sample --live`，读取最近请求、当前线程、最近压缩或独立接续及可知的剩余时间。费用、未观测调用和模型内部状态保持未知。自然回合末尾发送一条 JSON，例如 `{"veriarbor":"continue","focus":["goal:review"],"reason":"尚需一次消费者回归"}`；同一格式可用 `compact_continue` 或 `rebase_continue`。工具链结算后再发。终止格式见[原生线程绑定](#在-codex-原生线程中绑定目标)。
 
-绑定目标的 launcher 默认在单次已观测输入达到 64,000 Token 时要求收缩，包含缓存输入。用 `--context-threshold` 设置阈值，`0` 关闭。活动回合收到原生引导后，Agent 在安全边界记录可复用成果和未完成工作，并选择压缩或独立接续。launcher 等回合及相关工具和效果结算后执行；合法终止直接结束。每轮触发最多尝试现有两种方式，实际后续请求降到阈值以下才重新启用。日志分别记录检测、引导答复、回合结算、原生收缩和后续观测。阈值可能在结算过程中被超过。
+绑定目标的 launcher 默认在单次已观测输入达到 64,000 Token 时要求收缩，包含缓存输入。用 `--context-threshold` 设置阈值，`0` 关闭。活动回合收到原生引导后，Agent 在安全边界保留可复用成果和未完成工作，并选择压缩或独立接续。launcher 等回合及相关工具和效果结算后执行。每次自动触发最多尝试现有两种方式，实际后续请求降到阈值以下才重新启用。日志同时记录恢复前后输入和释放量。若压缩后仍达阈值或仅释放至多 10%，下一次触发的引导会提供实测值，供 Agent 选择缩小 focus 或独立接续。阈值可能在结算过程中被超过。
 
 初次启动可另传 `--focus work:<ID>` 或 `--focus capability:<ID>`，`--goal` 仍决定依附目标。根目标在未提供焦点时从发现视图起步。`status --view discover` 查看索引，`--view use --focus ...` 读取端口、版本、限制及当前相关判断，`--view research --focus ...` 展开实验和实现详情。`status --full --evidence <路径> <摘要>` 可按引用读取原件。独立接续复用同一使用级投影，保留原任务、依附目标和截止时间。直接通过该 launcher 启动局部独立任务可各自观测 64K；原生委派的其他线程仍由实际 Runtime 接口管理。
 
 ## 普通项目研发
 
-在项目使用的 Python 3.11+ 环境安装 VeriArbor。运行 `python -m veriarbor.onboarding --output ./veriarbor-guide`，可显式导出 [接入 Skill](../.agents/skills/veriarbor-usage/SKILL.md)、[AGENTS.md 模板](templates/VERIARBOR_AGENTS.md)、`examples/local-project.json` 和本指南。让配置中的 `workspace` 指向现有项目工作区，`run_root` 指向项目自己的存储。相对路径从配置文件所在目录解析。
+在项目使用的 Python 3.11+ 环境中，从获准的本地 Wheel 安装并导出材料。导出目录每次使用新路径。
+
+```powershell
+python -m pip install --upgrade '<Wheel 路径>/veriarbor-0.1.0a3.post16-py3-none-any.whl'
+python -m pip check
+python -m veriarbor.onboarding --output ./veriarbor-guide-post16
+```
+
+新项目复制 `examples/local-project.json`，给项目设定唯一 ID、根目标及必要要求，让 `workspace` 指向实际工作区，让 `run_root` 指向项目自己的 Store。相对路径从配置目录解析。将 AGENTS 模板中的 VeriArbor 段落并入项目根 `AGENTS.md`，替换 `<CONFIG>`，并改用导出指南的实际路径。按 Runtime 的规则加载同版本 Usage Skill。在工作区用 `start` 初始化一次，再提交具体业务任务或用 launcher 绑定本次授权目标。
+
+从 post15 原位升级时，在旧配置上先读一次 `status --view discover`。安装后重新运行同一查询，核对项目、Run、Head 和当前状态。比较导出的模板、Usage Skill 与 OpenAI Skill，只合并 VeriArbor 接入内容。项目自定义规则、Skill 和配置沿用原文件，若 Skill 有自定义内容就合并差异。已有 Store 直接接续，保留目标、能力、反馈、原件、未结算效果及其恢复条件。导出只写新目录，升级无需 `start`。项目授权继续按原范围执行。
 
 ```powershell
 $Config = '<项目配置 JSON 路径>'
 python -m veriarbor start --config $Config
-python -m veriarbor status --config $Config --focus node:<ID>
-python -m veriarbor status --config $Config --full
+python -m veriarbor status --config $Config --view discover
+python -m veriarbor status --config $Config --view use --focus 'capability:<ID>'
 python -m veriarbor record --config $Config --record ./conclusion.json
 ```
 
@@ -61,8 +71,8 @@ python -m veriarbor record --config $Config --record ./conclusion.json
 
 普通 `status --full --evidence <路径> <SHA-256>` 也可读取已被修订的本项目记录。
 默认概览保留进行中的工作、能力接口及项目范围内或活动 Work 适用的反馈。聚焦详情展开选中的对象，直接依赖和消费者以接口、版本、限制与来源呈现。上层目标提供必要义务和摘要。历史反馈及已失效的版本反馈可通过 `--full` 和原件引用回查。已结案 Work 可直接聚焦。
-已授权的 OpenAI 调用可用 `veriarbor-openai responses --project <ID> --config <配置> --goal <目标 ID>` 绑定本次委派目标。
-另提供模型和最大输出参数，stdin 写当前任务及有用观察。用 `--focus` 另选注意力，
+已授权的 OpenAI 调用可用 `veriarbor-openai responses --project <ID> --config <配置> --goal <目标 ID> --model <模型> --max-output <上限>` 绑定本次委派目标。
+stdin 写当前任务及有用观察。用 `--focus` 另选注意力，
 每个新决策读取当前目标及相关状态。单次请求结束后，由调用 Agent 判断是否再次委派。
 已结束的工具链和工作历史可按引用取回。同层将发现关联到接收方能力或目标，
 对方下一次聚焦读取时直接取得。工具接续、预算和外发见 [OpenAI Skill](../.agents/skills/veriarbor-openai/SKILL.md)。

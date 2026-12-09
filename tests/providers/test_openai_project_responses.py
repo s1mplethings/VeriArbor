@@ -196,6 +196,31 @@ def test_response_goal_binding_stays_independent_of_focus(project, monkeypatch):
     assert next_decision['goal_binding']['lineage'][0]['agent_update']['status'] == 'blocked'
 
 
+def test_bound_responses_sends_current_port_and_counterexample_on_exact_wire(project, monkeypatch):
+    from veriarbor.onboarding import PROJECT_WORK_INSTRUCTIONS
+
+    args, record, _ = project
+    (args.config.parent / 'reader.py').write_text('def read(rows): return rows\n', encoding='utf-8')
+    record('capability', 'reader', 'Read data', revision='v1', entrypoint='reader.py',
+           ports={'rows': {'output': 'verbatim'}}, reason='EXTENSIVE_OLD_RESEARCH')
+    record('capability', 'unrelated', 'UNRELATED_RESEARCH')
+    record('feedback', 'empty', 'Do not remove empty rows', capability_refs=['reader'],
+           applies_to={'reader': 'v1'}, decision_relevant=True, status='done')
+    record('work', 'read', capability_refs=['reader'])
+    args.goal = 'root'
+    posts = stub_http(monkeypatch, lambda body: completed())
+    agent.responses('credential-fixture', args, 'Read the selected data')
+    body = json.loads(posts[-1])
+    context = json.loads(body['input'])
+    state = context['current_context']
+    assert body['instructions'] == PROJECT_WORK_INSTRUCTIONS
+    assert state['requirements']['R1']['must']
+    assert state['nodes']['reader']['agent_update']['ports'] == {'rows': {'output': 'verbatim'}}
+    assert state['nodes']['reader']['implementation_state'] == 'digest_verified'
+    assert state['feedback']['empty']['applies_to'] == {'reader': 'v1'}
+    assert all(marker not in posts[-1] for marker in (b'EXTENSIVE_OLD_RESEARCH', b'UNRELATED_RESEARCH'))
+
+
 def test_invalid_response_goal_binding_fails_before_network(project, monkeypatch):
     args, record, ledger = project
     record('work', 'read')

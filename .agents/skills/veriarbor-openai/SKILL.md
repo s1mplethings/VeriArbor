@@ -10,8 +10,10 @@ installed environment as `python -m veriarbor`. The checkout launcher
 `python tools/openai_agent.py` delegates to that entry. The tool uses the process
 `OPENAI_API_KEY`, with Windows user environment lookup when it was not inherited.
 
-Choose the native Runtime or Provider according to the work. Use the Provider
-to extend available models and execution resources. Measure its input handling
+The project owns the goal, capability and evidence that the delegation uses.
+The Provider supplies replaceable research and execution capacity. Return useful
+results to the related capability or goal as part of the project work.
+Choose the native Runtime or Provider according to the work. Measure its input handling
 separately from native session compaction or continuation. Decide whether
 delegation pays for itself, which available model to use, and
 how many branches to start. Consult the actual project experience and usage
@@ -26,8 +28,9 @@ For a delegated research decision, use `responses --config <project-config> --go
 with the UTF-8 task and applicable observations on stdin. Use the bare ID of an
 existing goal within the delegated authority. The adapter reads the current
 Project Head, the bound goal and its active ancestry on a fresh request. Keep
-the same binding for decisions within that delegation. The current context keeps
-its usual overview by default. Select attention with `--focus goal:<ID>`,
+the same binding for decisions within that delegation. A bound decision without
+focus receives discovery context. A focused decision receives the current use
+view, with ports, limits and applicable evidence. Select attention with `--focus goal:<ID>`,
 `--focus node:<ID>` or a linked Work pointer. The caller retains its own
 permissions and decides whether to issue another request. Use `--full` for complete
 current state, `--resources` to resolve selected usage evidence, or omit
@@ -89,6 +92,10 @@ findings and call `prepare_responses` again with the new task. No model summary
 call or previous-response link is required.
 
 ## Hosted work
+
+Managed session startup includes the installed project-work instruction.
+Supply the assigned goal, applicable requirements, scope and approved evidence
+in the task. The managed service controls its session history and child input.
 
 Use these paths only when the user has authorized the applicable variable
 spend. `--accept-provider-spend-risk` records that choice at invocation.

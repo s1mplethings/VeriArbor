@@ -1,5 +1,31 @@
 # Generic boundary audit — qualification remains open
 
+## post16 project-native growth
+
+The maintainable unit is the project and its current implementation, goals,
+capabilities and evidence. Product ownership belongs to `PROJECT_OVERVIEW_ZH`.
+Operational context and continuation belong to `ARCHITECTURE` and
+`PROJECT_AGENT_BOUNDARY`. The old product lead described an Agent add-on, and
+native continuation copied the entire launch protocol on every turn. Configured
+Responses still fed legacy focused research detail into ordinary delegated work.
+
+Reuse the onboarding export, native App Server, ordinary status projection and
+exact-wire Responses ledger. Share one short runtime instruction. Keep the
+bound goal and obligations independent of attention, and retain the effective
+current Port, implementation status, scoped feedback and original evidence.
+Reduce retained turn input while giving an observed near-threshold compaction
+recovery a continuation hint. Preserve the 64K trigger, settled tool and effect
+requirements, deadline, Head, audit and acceptance authority. No new entry or
+state owner is required. Upgrade by exporting to a fresh directory and merging
+only the integration materials in the existing workspace.
+
+Check installed bytes and first/rebase/recovery/worker payloads. On one frozen
+store compare discovery, local use, research and configured Responses against
+post15. A moved focus must not change the necessary obligations, unrelated
+research prose must stay out of ordinary delegation, and unresolved effects must
+still preclude rebase. Record source and receipt identities with the local
+delivery evidence under `.artifacts/project-native-growth-post16`.
+
 post6 ordinary `record` delegates cited-record comparison to its existing
 FileRunStore writer transaction. Claim shape, evidence identity and scope remain
 with project evidence and ordinary status projection. Archived records and

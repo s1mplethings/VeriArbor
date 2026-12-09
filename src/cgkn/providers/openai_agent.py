@@ -121,7 +121,10 @@ def prepare_responses(args, prompt, *, instructions=None, tools=()):
     if goal_id is not None and (not isinstance(goal_id, str) or not goal_id.strip() or ':' in goal_id):
         raise ValueError('--goal requires an existing bare goal ID')
     if config:
-        view = project_decision_context(config, focus=focus, full=full, resources=resources)
+        from veriarbor.onboarding import PROJECT_WORK_INSTRUCTIONS
+
+        view = project_decision_context(config, focus=focus, full=full, resources=resources,
+                                        operational=goal_id is not None)
         if args.project != view['project_id']:
             raise ValueError('--project must match the configured project')
         context = {'task': prompt, 'project': view['project_id'], 'run': view['run_id'],
@@ -129,11 +132,13 @@ def prepare_responses(args, prompt, *, instructions=None, tools=()):
         if goal_id is not None:
             bound = view
             if goal_id not in bound['state']['goals']:
-                bound = project_decision_context(config, focus=(f'goal:{goal_id}',))
+                bound = project_decision_context(config, focus=(f'goal:{goal_id}',), operational=True)
                 if (bound['project_id'], bound['run_id']) != (view['project_id'], view['run_id']):
                     raise ValueError('Goal binding and current context refer to different projects or runs')
             context['goal_binding'] = _goal_binding(bound['state'], goal_id)
         prompt = _wire(context).decode('utf-8')
+        instructions = (PROJECT_WORK_INSTRUCTIONS + '\n\n' + instructions
+                        if instructions else PROJECT_WORK_INSTRUCTIONS)
     body = {
         "model": args.model, "input": prompt, "max_output_tokens": args.max_output,
         "service_tier": "default", "store": False, "truncation": "disabled",
@@ -387,13 +392,16 @@ def dispatch(key, args):
     if command == "start":
         if not args.accept_provider_spend_risk:
             raise ValueError("Managed session budgets are best effort; explicit authorization required")
+        from veriarbor.onboarding import PROJECT_WORK_INSTRUCTIONS
+
         bind_model("openai", args.model, None, models(key), {args.model})
         agent = {"model": args.model}
         if args.subagents:
             agent["multi_agent"] = {"enabled": True, "max_concurrent_subagents": args.subagents}
         return request(key, path, {
             "agent": agent, "environment": {"type": "openai_hosted" if args.hosted else "none"},
-            "spend_control": {"limit": args.budget_cents}, "input": prompt, "stream": False,
+            "spend_control": {"limit": args.budget_cents},
+            "input": PROJECT_WORK_INSTRUCTIONS + "\n\n" + prompt, "stream": False,
         }, beta=beta)
     if not re.fullmatch(r"[A-Za-z0-9_-]+", args.session):
         raise ValueError("Invalid session ID")

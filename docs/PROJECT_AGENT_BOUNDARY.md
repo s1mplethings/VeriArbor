@@ -13,21 +13,25 @@ judgment method are frozen in Core
 
 ## Default project work
 
-The project Agent chooses the information scope, implementation, testing and
-readiness judgment. Installed `start`, `status`, `resume` and `record`
+The project owns its goals, capabilities, implementation, feedback and evidence.
+An Agent working on its assigned goal chooses the information scope,
+implementation, testing and readiness judgment. Installed `start`, `status`, `resume` and `record`
 use the project's own FileRunStore. Read `status --full` directly for broad
 or uncertain changes. Save only useful conclusions, goal or capability changes,
 and feedback. Project records carry Agent attribution and no acceptance authority.
 User permissions, resources and formal approvals remain effective.
 
 The opt-in `veriarbor-codex --goal <ID>` launch binds ordinary work to a current
-project goal. The launcher retains the named goal for the run, refreshes it at
+project goal and delivers the installed project-work instruction. The launcher
+retains the named goal for the run, refreshes it at
 native turn boundaries and can ask the Agent for a bounded reassessment before
 stopping. It records the Agent's disposition and evidence. GoalAcceptance
 continues to own independent acceptance. A desktop conversation outside this
-entry relies on its local instructions for assessing remaining work. A bounded
-Provider request carries the delegated objective as input; the caller owns any
-further research. Neither integration derives permissions from a goal or focus.
+entry relies on its project AGENTS.md and Usage Skill. A configured bounded
+Provider request carries the same project-work instruction and the caller's
+delegated objective. The caller owns further research and supplies the task
+and goal to any hosted session or Runtime-managed child. Permissions continue
+to come from existing authorization.
 
 The execution permits, Planner, proposals and qualification described below
 apply when using the explicit strict audit or governed execution interfaces.

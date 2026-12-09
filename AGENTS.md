@@ -1,14 +1,19 @@
 # VeriArbor development entry
 
-VeriArbor is a **harness that strengthens an existing Agent's long-term working
-ability** — adaptive, growable and verifiable — not a general Agent, a new coding
-Agent, or a control framework. The core value is: under bounded resources, through
-goal management, capability accumulation, contract isolation, result reuse,
-independent acceptance and long-term learning, an Agent keeps producing verifiable
-correct results. The product definition, non-goals, responsibility ownership and
+VeriArbor provides the **project-native structure for adaptive, verifiable
+research and development**. Each project owns its goals, capabilities,
+implementation, feedback and evidence. Its research, assembly, replacement
+and verification grow the project itself. Agents, models and runtimes are
+replaceable resources that work from the project's current goal and capability
+interfaces. The product definition, non-goals, responsibility ownership and
 boundary judgment method live once in
 [the project mission](docs/PROJECT_OVERVIEW_ZH.md#产品边界冻结2026-11-25). Read it
 before changing product behavior.
+
+After the local post16 delivery, shared framework development is frozen by
+default. Ordinary research continues in each project's own instance. Reopen
+framework work on user direction and scoped evidence of a shared authority,
+reliability or material resource defect.
 
 Read only what the task needs:
 

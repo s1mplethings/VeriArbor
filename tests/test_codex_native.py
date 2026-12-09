@@ -152,6 +152,22 @@ def test_recovery_stays_debounced_and_only_measured_drop_rearms():
     assert events.count("context_threshold_detected") == 3
 
 
+def test_low_yield_compaction_informs_next_trigger_without_forcing_rebase():
+    client = threshold_client()
+    client.observe_context("ours", "first", usage(65_000), active=False)
+    client.context_episode["actions"].append("compact_continue")
+    client.context_episode.update(pending=False, awaiting=True)
+    client.observe_context("ours", "recovered", usage(63_000), active=True)
+    assert client.context_episode is None
+    steers = []
+    client.call = lambda method, params: steers.append(params["input"][0]["text"]) or {"turnId": "next"}
+    client.observe_context("ours", "next", usage(64_000), active=True)
+    assert len(steers) == 1 and "65,000 to 63,000" in steers[0]
+    assert client.context_episode["actions"] == []
+    events = list(map(json.loads, client.evidence.getvalue().splitlines()))
+    assert next(row for row in events if row["event"] == "context_recovery_measured")["input_tokens_released"] == 2_000
+
+
 class Server:
     def __init__(self, *finals, turns=None):
         self.deadline = time.monotonic() + 30
@@ -232,6 +248,8 @@ def test_direct_focus_and_repeated_work_pointer(monkeypatch):
     assert all("FULL ORIGINAL TASK" not in prompt for prompt in client.prompts[1:])
     assert all(deadline in prompt for prompt in client.prompts)
     assert "goal:root" in client.prompts[1] and "work:job" in client.prompts[2]
+    assert all(native.PROJECT_WORK_INSTRUCTIONS in prompt for prompt in client.prompts[:2])
+    assert all(native.PROJECT_WORK_INSTRUCTIONS not in prompt for prompt in client.prompts[2:])
 
 
 def test_duplicate_native_turn_is_not_replayed(monkeypatch):
@@ -330,7 +348,7 @@ def test_rebase_uses_settled_goal_and_fresh_thread(monkeypatch, tmp_path, new_th
     binding = {"workspace": str(tmp_path), "project_goal": "Deliver both stages", "constraints": {},
                "requirements": {"R1": {"must": True}}, "goal": {}, "head": {"sha256": "authorized-head"}}
     monkeypatch.setattr(native, "goal_binding", lambda *args: (("project", "run"), binding))
-    view = {"project_id": "project", "run_id": "run", "state_identity": "current-state",
+    view = {"project_id": "project", "run_id": "run", "detail": "use", "state_identity": "current-state",
             "state": {"project": binding, "feedback": {"limit": "preserve zero"},
                       "unsettled_execution": pending}}
     monkeypatch.setattr(native, "project_scope", lambda *args, **kwargs: view)

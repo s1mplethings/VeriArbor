@@ -13,45 +13,28 @@ from pathlib import Path
 from threading import Thread
 from time import monotonic
 
+from .onboarding import PROJECT_WORK_INSTRUCTIONS
 from .resource_sample import LIVE_EVIDENCE_ENV, compaction_sample, sample_codex_rollout
 
 
 DEFAULT_CONTEXT_THRESHOLD = 64_000
 
 
-INSTRUCTIONS = """You own this task until complete, blocked or stopped. Work normally using native tools.
-At a useful boundary, record any durable changes in the existing project authorities.
-If work should continue, end the turn with a final message containing only
-{"veriarbor":"compact_continue","focus":["goal:goal-id","capability:capability-id"]} to request
-native compaction and continuation, or use "continue" to continue without compaction.
-At a settled work boundary you can run `python -m veriarbor.resource_sample --live`
-for measured usage before choosing. Optionally add a short "reason" to the same JSON
-with the remaining work and any observations that affected your choice.
-Use existing goal, node, capability or Work selectors relevant to the next action.
-Choose the next work yourself, within the original authorization and deadline.
-An ordinary final message, failure or interruption ends automatic continuation.
-No phase signal is needed while working inside an active turn."""
+CONTINUATION = """If work remains, end the turn with only JSON such as
+{"veriarbor":"continue","focus":["work:current-id"]}. Use matching goal, node, capability or Work
+selectors, optionally with a short "reason". At a settled boundary, "compact_continue" asks for
+native compaction. See actual usage with `python -m veriarbor.resource_sample --live`."""
 
-BOUND_INSTRUCTIONS = """The caller's bound goal is your ongoing objective. The focus is your current attention.
-Choose research, tools and delegation yourself within existing permissions and the original deadline.
-Keep the original obligations visible when goals evolve. A local result does not close the bound goal.
-Delegate a named related goal and its evidence to each independent Agent as appropriate.
-Use `status --view discover` to locate capabilities, `--view use --focus capability:<id>`
-to call one, and `--view research --focus capability:<id>` when investigating its internals.
-Record reusable scope choices in existing Work, capability ports, feedback, or a project Skill.
-For a local independent collaborator, use a new native thread with its own scoped task and
-focus. If using native delegation, select a fresh local thread when the Runtime offers that
-option. This launcher observes and applies its threshold only to threads it directly drives.
-Use "rebase_continue" with the same focus format to start a fresh thread from the
-project's current trees and original task. At a useful work boundary, save relevant
-capabilities, applicable counterexamples and unfinished work. Settle active tools,
-background processes, delegated Agents and external calls before requesting rebase.
-For a terminal assessment, return only JSON:
-{"veriarbor":"stop","outcome":"complete","reason":"How the goal and its necessary requirements are met","evidence":["workspace-relative-file"],"requirements":["necessary-requirement-id"]}
-Use an empty requirements list when there are no applicable necessary identifiers. For "blocked"
-or "no_viable_path", omit requirements and explain the remaining goal gaps and evidence.
-A plain or unsupported final answer causes at most one automatic reassessment without an explicit
-continue. Completion here is your own assessment. Formal acceptance has its existing authority."""
+BOUND_INSTRUCTIONS = """The bound goal defines the assignment. Focus selects your current attention.
+Use status --view discover to find capabilities, --view use with --focus to obtain their Port and
+limits, and --view research for implementation details. Give collaborators a scoped goal and current
+evidence. The launcher observes the threads it drives.
+Use "rebase_continue" with the same JSON to resume in a fresh thread. First retain relevant
+findings and unfinished work, and settle tools, background processes, collaborators and external calls.
+End with only JSON when assessing the whole bound goal:
+{"veriarbor":"stop","outcome":"complete","reason":"How the necessary obligations were met","evidence":["workspace-relative-file"],"requirements":["required-id"]}
+Use an empty requirements list if none apply. For "blocked" or "no_viable_path", omit requirements
+and explain the gap with evidence. An unsupported disposition can prompt one reassessment."""
 
 
 def valid_selector(selector):
@@ -232,8 +215,14 @@ class AppServer:
         fields = {"thread": thread, "turn": turn, "threshold": threshold, "request": request}
         if episode:
             if episode["awaiting"]:
+                before = episode["request"]["input_tokens"]
+                action = episode["actions"][-1]
+                released = before - tokens
                 self.log("context_recovery_measured", **fields, before=episode["request"],
-                         action=episode["actions"][-1], below_threshold=tokens < threshold)
+                         action=action, below_threshold=tokens < threshold, input_tokens_released=released)
+                if action == "compact_continue":
+                    self.compaction_recovery = (before, tokens) if (
+                        tokens >= threshold or released * 10 <= before) else None
                 episode["awaiting"] = False
             if tokens < threshold:
                 self.log("context_threshold_rearmed", **fields)
@@ -258,6 +247,11 @@ class AppServer:
                    "findings and unfinished work in the existing project trees. End this turn at the "
                    "next safe boundary with compact_continue or rebase_continue and relevant focus. "
                    "If the entire bound goal is resolved, use the usual terminal disposition.")
+        if recovery := getattr(self, "compaction_recovery", None):
+            before, after = recovery
+            message += (f" In the last measured compaction recovery, input changed from {before:,} "
+                        f"to {after:,} tokens. If settled project records can carry the next step, "
+                        "consider rebase_continue or narrower focus before repeating compaction.")
         try:
             reply = self.call("turn/steer", {"threadId": thread, "expectedTurnId": turn,
                                             "input": [{"type": "text", "text": message}]})
@@ -332,8 +326,8 @@ def project_scope(config, focus, deadline, *, return_view=False, resources=False
     command = [sys.executable, "-X", "utf8", "-m", "veriarbor", "status", "--config", str(config)]
     for selector in focus:
         command.extend(("--focus", selector))
-    if projection is not None:
-        command.extend(("--view", projection))
+    if projection is not None or not return_view:
+        command.extend(("--view", projection or "discover"))
     if resources:
         command.append("--resources")
     response = subprocess.run(
@@ -477,11 +471,11 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
             raise RuntimeError("Cannot launch against a retired goal")
         binding = original
         server.log("goal_bound", thread=thread, project=scope[0], run=scope[1], goal=goal)
-    instructions = INSTRUCTIONS
+    instructions = PROJECT_WORK_INSTRUCTIONS + "\n\n" + CONTINUATION
     if original is not None:
-        instructions = instructions.replace(
-            "An ordinary final message, failure or interruption ends automatic continuation.\n", "")
         instructions += "\n\n" + BOUND_INSTRUCTIONS
+    else:
+        instructions += "\nAn ordinary final message ends automatic continuation."
     if until is not None:
         instructions += f"\nThe authorized runtime deadline is {until}."
     prompt = original_task + "\n\n" + instructions
@@ -569,8 +563,7 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
             issued_threads.add(thread)
             binding = refresh_binding(config, goal, server.deadline, scope, original)
             view = rebase_context(config, focus, server.deadline, scope, binding)
-            if initial_focus is not None:
-                initial_view = view
+            initial_view = view
             rebase_from = previous
             server.log("native_rebase_started", thread=thread, previous_thread=previous, previous_turn=turn,
                        project=scope[0], run=scope[1], goal=goal, focus=focus, head=binding["head"],
@@ -593,10 +586,12 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
             server.turn_end(thread, compact=True)
             if goal is not None:
                 binding = refresh_binding(config, goal, server.deadline, scope, original)
-        prompt = ("Continue the same authorized task using this conversation and its original constraints. "
-                  f"Read ordinary VeriArbor status for project {project!r}, run {run!r}, "
-                  f"config {str(config)!r}, with these focus selectors: {json.dumps(focus)}. "
-                  f"Use current project evidence to decide your next action.\n\n{instructions}")
+        prompt = (f"Continue the same authorized task. Read status --view use for config {str(config)!r} "
+                  f"with focus {json.dumps(focus)}. The earlier continuation and stop format still applies.")
+        if action == "compact_continue":
+            prompt += "\n\n" + instructions
+        elif until is not None:
+            prompt += f" The authorized runtime deadline is {until}."
 
 
 def main(argv=None):
