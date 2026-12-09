@@ -365,6 +365,28 @@ def test_rebase_uses_settled_goal_and_fresh_thread(monkeypatch, tmp_path, new_th
                    ("original task", "preserve zero", "authorized-head", "R1", deadline))
 
 
+def test_initial_projection_separates_root_binding_from_active_focus(monkeypatch, tmp_path):
+    binding = {"workspace": str(tmp_path), "project_goal": "Deliver all requirements", "constraints": {},
+               "requirements": {"R1": {"must": True}}, "goal": {}, "head": None}
+    monkeypatch.setattr(native, "goal_binding", lambda *args: (("project", "run"), binding))
+    calls = []
+
+    def view(config, focus, deadline, *, return_view, projection):
+        calls.append((focus, projection))
+        return {"project_id": "project", "run_id": "run", "detail": projection,
+                "state_identity": "verified", "state": {"project": binding, "nodes": {"report": "callable"}}}
+
+    monkeypatch.setattr(native, "project_scope", view)
+    (tmp_path / "evidence.txt").write_text("verified")
+    terminal = json.dumps({"veriarbor": "stop", "outcome": "complete", "reason": "fulfilled",
+                           "evidence": ["evidence.txt"], "requirements": ["R1"]})
+    client = Server(terminal)
+    assert native.continue_task(client, "ours", tmp_path, tmp_path / "config.json", "Original",
+                                goal="root", initial_focus=("capability:report",)) == 0
+    assert calls == [(('capability:report',), 'use')]
+    assert all(value in client.prompts[0] for value in ('Original', 'Deliver all requirements', 'R1', 'callable'))
+
+
 def test_rebase_waits_for_observed_native_delegate_and_process():
     client = native.AppServer.__new__(native.AppServer)
     client.open_items, client.open_processes, client.uncertain_calls, client.agents = set(), set(), set(), {}

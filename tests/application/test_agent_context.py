@@ -280,3 +280,58 @@ def test_ordinary_navigation_reuses_current_records_without_repeating_capability
                       {**checkpoint, 'status': 'ready'})
     current = view('overview')
     assert apply_context_delta(base, context_delta(current, previous)) == current
+
+
+def test_mechanical_views_keep_contract_and_applicable_counterexamples_without_history(tmp_path):
+    from hashlib import sha256
+
+    from cgkn.application.agent_context import project_work_context
+    from cgkn.state.project_evidence import record_agent_work
+
+    store = FileRunStore(tmp_path / 'store')
+    config = {'project_id': 'fixture', 'root_goal': 'Deliver the verified data',
+              'inputs_and_workspace': {'workspace': str(tmp_path)},
+              'requirements': {'trace': {'must': True}},
+              'resource_and_effect_limits': {'max_api_calls': 0}}
+    source = tmp_path / 'reader.py'
+    source.write_text('results = [1]\n', encoding='utf-8')
+    node = {'id': 'reader', 'kind': 'capability', 'summary': 'Read data', 'entrypoint': 'reader.py',
+            'status': 'ready', 'revision': 'v1', 'ports': {'read': {'input': 'original'}},
+            'limits': ['Use original files only'], 'files': ['reader.py'], 'goal_refs': ['root']}
+
+    def record(row):
+        return record_agent_work(store, 'fixture', 'local', tmp_path, row)
+
+    def view(detail, focus=()):
+        return project_work_context(store, config, 'local', store.project_records('fixture'),
+                                    focus=focus, detail=detail, formal=None, head=None)['state']
+
+    record(node)
+    record({'id': 'ready-work', 'kind': 'work', 'capability_refs': ['reader']})
+    selectors = ['work:ready-work']
+    initial = view('use', selectors)
+    for number in range(10):
+        record({'id': f'old-run-{number}', 'kind': 'feedback', 'summary': 'Historical same-capability experiment',
+                'reason': f'raw experiment {number} ' * 500, 'capability_refs': ['reader']})
+    record({'id': 'unrelated', 'kind': 'capability', 'summary': 'Unrelated', 'status': 'ready'})
+    assert initial['nodes'] == view('use', selectors)['nodes']
+    assert view('use', selectors)['feedback'] == {}
+    assert view('use', selectors)['discovery']['additional_feedback'] == 10
+    evidence = record({'id': 'bad-source', 'kind': 'feedback', 'summary': 'Reject alternate input',
+                       'capability_refs': ['reader'], 'applies_to': {'reader': 'v1'}, 'decision_relevant': True,
+                       'observation': {'kind': 'observed', 'conditions': ['Alternate encoding'],
+                                       'limitations': ['No ASCII coverage'], 'uncertainty': 'Non-ASCII only',
+                                       'evidence': [{'path': 'reader.py', 'sha256': sha256(source.read_bytes()).hexdigest()}]}})
+    index = view('discover')
+    assert 'unrelated' in index['nodes'] and 'ports' not in index['nodes']['reader']['agent_update']
+    use = view('use', selectors)
+    reader = use['nodes']['reader']
+    assert use['requirements'] == config['requirements'] and use['project']['constraints'] == {'max_api_calls': 0}
+    assert reader['implementation_state'] == 'digest_verified'
+    assert reader['agent_update']['limits'] == node['limits'] and reader['agent_update']['ports'] == node['ports']
+    assert {'files', 'implementation_identities'}.isdisjoint(reader['agent_update'])
+    assert use['feedback']['bad-source']['ref'] == evidence
+    assert use['feedback']['bad-source']['observation']['uncertainty'] == 'Non-ASCII only'
+    assert len(view('focused', selectors)['feedback']) == 11
+    source.write_text('changed = True\n', encoding='utf-8')
+    assert 'bad-source' not in view('use', selectors)['feedback']

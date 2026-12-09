@@ -901,6 +901,8 @@ def main(argv=None):
     ap.add_argument('--focus', action='append', default=[], metavar='KIND:ID',
                     help='scope to a node, goal, requirement, capability or archive (ordinary status also accepts work); repeat to expand')
     ap.add_argument('--brief', action='store_true', help='status: summarize a focused view; omit for exact details')
+    ap.add_argument('--view', choices=('discover', 'use', 'research'),
+                    help='ordinary status: navigation, callable interfaces or focused research')
     ap.add_argument('--resources', action='store_true', help='ordinary status: resolve resource references for the selected work and feedback')
     ap.add_argument('--since', type=Path, help='status: compare with the given full scoped snapshot')
     ap.add_argument('--evidence', nargs=2, metavar=('STORE_PATH', 'SHA256'),
@@ -921,8 +923,8 @@ def main(argv=None):
     if not audit:
         from cgkn.application.agent_context import project_agent_command
         return project_agent_command(args, ap)
-    if args.resources:
-        ap.error('--resources requires ordinary status')
+    if args.resources or args.view:
+        ap.error('--resources and --view require ordinary status')
     if args.full or args.record or args.command == 'record':
         ap.error('--full, --record and record are for ordinary project work')
     if args.agent_context and args.command!='status':ap.error('--agent-context requires status')

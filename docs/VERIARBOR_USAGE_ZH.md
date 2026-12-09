@@ -41,6 +41,8 @@ $base = $v.state.nodes.inventory.agent_update.ref
 
 绑定目标的 launcher 默认在单次已观测输入达到 64,000 Token 时要求收缩，包含缓存输入。用 `--context-threshold` 设置阈值，`0` 关闭。活动回合收到原生引导后，Agent 在安全边界记录可复用成果和未完成工作，并选择压缩或独立接续。launcher 等回合及相关工具和效果结算后执行；合法终止直接结束。每轮触发最多尝试现有两种方式，实际后续请求降到阈值以下才重新启用。日志分别记录检测、引导答复、回合结算、原生收缩和后续观测。阈值可能在结算过程中被超过。
 
+初次启动可另传 `--focus work:<ID>` 或 `--focus capability:<ID>`，`--goal` 仍决定依附目标。根目标在未提供焦点时从发现视图起步。`status --view discover` 查看索引，`--view use --focus ...` 读取端口、版本、限制及当前相关判断，`--view research --focus ...` 展开实验和实现详情。`status --full --evidence <路径> <摘要>` 可按引用读取原件。独立接续复用同一使用级投影，保留原任务、依附目标和截止时间。直接通过该 launcher 启动局部独立任务可各自观测 64K；原生委派的其他线程仍由实际 Runtime 接口管理。
+
 ## 普通项目研发
 
 在项目使用的 Python 3.11+ 环境安装 VeriArbor。运行 `python -m veriarbor.onboarding --output ./veriarbor-guide`，可显式导出 [接入 Skill](../.agents/skills/veriarbor-usage/SKILL.md)、[AGENTS.md 模板](templates/VERIARBOR_AGENTS.md)、`examples/local-project.json` 和本指南。让配置中的 `workspace` 指向现有项目工作区，`run_root` 指向项目自己的存储。相对路径从配置文件所在目录解析。

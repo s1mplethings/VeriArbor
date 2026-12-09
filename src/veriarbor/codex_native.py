@@ -36,6 +36,12 @@ BOUND_INSTRUCTIONS = """The caller's bound goal is your ongoing objective. The f
 Choose research, tools and delegation yourself within existing permissions and the original deadline.
 Keep the original obligations visible when goals evolve. A local result does not close the bound goal.
 Delegate a named related goal and its evidence to each independent Agent as appropriate.
+Use `status --view discover` to locate capabilities, `--view use --focus capability:<id>`
+to call one, and `--view research --focus capability:<id>` when investigating its internals.
+Record reusable scope choices in existing Work, capability ports, feedback, or a project Skill.
+For a local independent collaborator, use a new native thread with its own scoped task and
+focus. If using native delegation, select a fresh local thread when the Runtime offers that
+option. This launcher observes and applies its threshold only to threads it directly drives.
 Use "rebase_continue" with the same focus format to start a fresh thread from the
 project's current trees and original task. At a useful work boundary, save relevant
 capabilities, applicable counterexamples and unfinished work. Settle active tools,
@@ -319,13 +325,15 @@ class AppServer:
                 return final
 
 
-def project_scope(config, focus, deadline, *, return_view=False, resources=False):
+def project_scope(config, focus, deadline, *, return_view=False, resources=False, projection=None):
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("Authorized runtime window elapsed")
     command = [sys.executable, "-X", "utf8", "-m", "veriarbor", "status", "--config", str(config)]
     for selector in focus:
         command.extend(("--focus", selector))
+    if projection is not None:
+        command.extend(("--view", projection))
     if resources:
         command.append("--resources")
     response = subprocess.run(
@@ -354,7 +362,7 @@ def project_scope(config, focus, deadline, *, return_view=False, resources=False
 
 
 def goal_binding(config, goal, deadline):
-    view = project_scope(config, (f"goal:{goal}",), deadline, return_view=True)
+    view = project_scope(config, (f"goal:{goal}",), deadline, return_view=True, projection="discover")
     state = view["state"]
     target = state["goals"][goal]
     requirements = {key: row for key, row in state["requirements"].items()
@@ -439,7 +447,7 @@ def refresh_binding(config, goal, deadline, scope, original):
 
 
 def rebase_context(config, focus, deadline, scope, binding):
-    view = project_scope(config, focus, deadline, return_view=True, resources=True)
+    view = project_scope(config, focus, deadline, return_view=True, projection="use" if focus else "discover")
     if (view["project_id"], view["run_id"]) != scope:
         raise RuntimeError("Project scope changed during rebase")
     state = view["state"]
@@ -452,7 +460,7 @@ def rebase_context(config, focus, deadline, scope, binding):
     return view
 
 
-def continue_task(server, thread, cwd, config, original_task, *, until=None, goal=None):
+def continue_task(server, thread, cwd, config, original_task, *, until=None, goal=None, initial_focus=None):
     issued_turns = set()
     issued_threads = {thread}
     rebase_from = None
@@ -477,11 +485,25 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
     if until is not None:
         instructions += f"\nThe authorized runtime deadline is {until}."
     prompt = original_task + "\n\n" + instructions
-    focus = (f"goal:{goal}",) if goal else ()
+    focus = initial_focus if initial_focus is not None else (f"goal:{goal}",) if goal else ()
+    initial_view = None
+    if binding is not None and initial_focus is not None:
+        initial_view = rebase_context(config, focus, server.deadline, scope, binding)
+        prompt += f"\n\nProject config: {config}\n\nCurrent project context: "
+        prompt += json.dumps(initial_view, ensure_ascii=False, separators=(",", ":"))
     while True:
         if binding is not None:
             goal_context = {"original": original, "current": binding} if binding != original else {"current": binding}
-            prompt += "\n\nBound goal and obligations: " + json.dumps(goal_context, ensure_ascii=False)
+            prompt += "\n\nBound goal and obligations: " + json.dumps(goal_context, ensure_ascii=False, separators=(",", ":"))
+        if initial_view is not None:
+            wire = prompt.encode("utf-8")
+            server.log("native_project_payload", thread=thread, focus=focus, goal=goal,
+                       projection=initial_view["detail"], context_identity=initial_view["state_identity"],
+                       prompt_bytes=len(wire), prompt_sha256=hashlib.sha256(wire).hexdigest(),
+                       project_view_bytes=len(json.dumps(initial_view, ensure_ascii=False,
+                                                         separators=(",", ":")).encode("utf-8")),
+                       history="fresh_thread")
+            initial_view = None
         result = server.call("turn/start", {"threadId": thread, "cwd": str(cwd),
                               "input": [{"type": "text", "text": prompt}]})
         turn = result["turn"]["id"]
@@ -547,6 +569,8 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
             issued_threads.add(thread)
             binding = refresh_binding(config, goal, server.deadline, scope, original)
             view = rebase_context(config, focus, server.deadline, scope, binding)
+            if initial_focus is not None:
+                initial_view = view
             rebase_from = previous
             server.log("native_rebase_started", thread=thread, previous_thread=previous, previous_turn=turn,
                        project=scope[0], run=scope[1], goal=goal, focus=focus, head=binding["head"],
@@ -556,7 +580,7 @@ def continue_task(server, thread, cwd, config, original_task, *, until=None, goa
                       "project state below to identify remaining work and reuse the existing results. "
                       "The original task describes the whole assignment.\n\n"
                       f"{original_task}\n\n{instructions}\n\nProject config: {config}\n\n"
-                      f"Current project context: {json.dumps(view, ensure_ascii=False)}")
+                      f"Current project context: {json.dumps(view, ensure_ascii=False, separators=(',', ':'))}")
             continue
         project, run = project_scope(config, focus, server.deadline)
         if scope != (project, run):
@@ -580,6 +604,8 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--task", type=Path, required=True)
     parser.add_argument("--goal", help="existing goal ID bound for the authorized task")
+    parser.add_argument("--focus", action="append", default=[], metavar="KIND:ID",
+                        help="initial project view selectors, independent of the bound goal")
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--until", required=True, help="unchanged ISO-8601 deadline with offset")
     parser.add_argument("--context-threshold", type=int, default=DEFAULT_CONTEXT_THRESHOLD,
@@ -587,6 +613,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.context_threshold < 0:
         parser.error("--context-threshold must be nonnegative")
+    if args.focus and (args.goal is None or not all(map(valid_selector, args.focus))):
+        parser.error("--focus requires --goal and a goal, node, capability, or Work selector")
     process = None
     try:
         end = datetime.fromisoformat(args.until)
@@ -612,9 +640,11 @@ def main(argv=None):
                 thread = server.start_thread(cwd)
                 server.log("started", thread=thread, project=project["project_id"], deadline=args.until,
                            context_threshold=server.context_threshold,
+                           context_control="launcher_threads_only",
                            model=server.thread_settings.get("model"),
                            reasoning=server.thread_settings.get("reasoningEffort"))
-                return continue_task(server, thread, cwd, config, task, until=args.until, goal=args.goal)
+                focus = tuple(dict.fromkeys(args.focus or ([f"goal:{args.goal}"] if args.goal and args.goal != "root" else [])))
+                return continue_task(server, thread, cwd, config, task, until=args.until, goal=args.goal, initial_focus=focus)
             except KeyboardInterrupt:
                 server.log("stopped", reason="client interrupted", goal=args.goal, outcome="interrupted")
                 return 130

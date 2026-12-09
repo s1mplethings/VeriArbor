@@ -69,7 +69,11 @@ capabilities. For Codex CLI, optional goal binding is a launch parameter of the
 existing native thread. It remains fixed as attention changes, reuses current
 status and native continuation, and leaves tool procedure to the Agent. At a settled
 boundary, `rebase_continue` starts an independent native thread with the original
-task and current focused projection. The launcher holds the same Run, Head,
+task and current use projection. An optional initial focus is independent of goal
+binding. Discovery shows navigation and critical feedback; use shows callable Ports,
+limits, availability and applicable active feedback. Focused research and full
+status retain detailed records and original-reference recovery. The same projector
+builds initialization and rebase input deterministically. The launcher holds the same Run, Head,
 goal, authorization and absolute deadline. Observed native tools and recorded
 Provider and formal effects must be settled. An Agent disposition and its cited
 file hashes are ordinary run evidence.

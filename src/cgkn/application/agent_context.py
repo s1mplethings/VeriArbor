@@ -429,10 +429,12 @@ def project_agent_command(args, parser):
     if args.resources and (args.command != 'status' or args.evidence):
         parser.error('--resources requires ordinary status without --evidence')
     if (args.full and (args.focus or args.compact or args.brief)
+            or args.view and (args.full or args.compact or args.brief or args.agent_context)
+            or args.view == 'research' and not args.focus
             or args.brief and not args.focus or args.focus and args.compact
             or args.since and args.evidence):
         parser.error('select one context detail and at most one of --since and --evidence')
-    selecting = args.focus or args.since or args.evidence or args.brief or args.full or args.compact or args.agent_context
+    selecting = args.focus or args.since or args.evidence or args.brief or args.full or args.compact or args.agent_context or args.view
     if selecting and args.command not in {'status', 'resume', 'report'}:
         parser.error('context flags require status, resume or report')
     if args.record and args.command not in {'record', 'register-skill'}:
@@ -470,6 +472,7 @@ def project_agent_command(args, parser):
                  'provider_dispatched': False}
     else:
         detail = ('full' if args.full or args.agent_context and not (args.compact or args.focus)
+                  else 'focused' if args.view == 'research' else args.view if args.view
                   else 'brief' if args.brief else 'focused' if args.focus else 'overview')
         value = project_work_context(store, config, run, records, focus=args.focus, detail=detail,
                                      formal=selected, head=head, resources=args.resources,
@@ -572,6 +575,29 @@ def _project_navigation_node(node):
         if row['config'].get('goal') == update['summary']:
             row['config'].pop('goal')
     return row
+
+
+def _project_interface(node):
+    row = _fields(node, 'id', 'kind', 'parent_id', 'depends_on', 'capability_ref', 'input_ports', 'output_ports')
+    row['config'] = _fields(node['config'], 'goal', 'entrypoint', 'executor_ref', 'invocation_id',
+                            'component_ref', 'output_paths', 'package_identity')
+    if update := node.get('agent_update'):
+        row['agent_update'] = _fields(update, 'summary', 'status', 'revision', 'ports', 'entrypoint',
+                                      'limits', 'ref', 'evidence_refs', 'acceptance_authority')
+    return row
+
+
+def _project_feedback_summary(row):
+    """Keep the current finding and its authority reference at use scope."""
+    result = _fields(row, 'id', 'summary', 'goal_refs', 'capability_refs', 'applies_to', 'status',
+                     'decision_relevant', 'ref', 'evidence_refs')
+    if row.get('decision_relevant') is True:
+        if observation := row.get('observation'):
+            result['observation'] = _fields(observation, 'kind', 'conditions', 'limitations', 'measurements', 'uncertainty')
+        elif row.get('reason'):
+            # Legacy critical observations can predate the structured record.
+            result['reason'] = row['reason']
+    return result
 
 
 def _resource_context(work, feedback, config, workspace, *, ledger_snapshot):
@@ -781,6 +807,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         capabilities = selection[5] | {nodes[key]['capability_ref'] for key in related_nodes if key in nodes}
     caps = capabilities | related_nodes
     show_detail = detail in {'full', 'focused'}
+    compact_projection = detail in {'discover', 'use'}
     current_only = detail != 'full'
 
     def relevant(rows):
@@ -845,7 +872,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
 
     workspace = Path(config['inputs_and_workspace']['workspace']).resolve()
     implementation_states, live_hashes = {}, {}
-    for key in related_nodes & nodes.keys() if focus and show_detail else ():
+    for key in related_nodes & nodes.keys() if focus and (show_detail or detail == 'use') else ():
         expected = nodes[key].get('agent_update', {}).get('implementation_identities', {})
         if not expected:
             continue
@@ -859,6 +886,20 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
                                       for name, digest in expected.items()) else 'implementation_changed')
 
     def describe_node(key, node):
+        if compact_projection:
+            if detail == 'use':
+                row = _project_interface(node)
+            else:
+                row = _fields(node, 'id', 'kind', 'parent_id', 'depends_on', 'capability_ref')
+                row['config'] = _fields(node['config'], 'goal')
+                if update := node.get('agent_update'):
+                    row['agent_update'] = _fields(update, 'summary', 'status', 'revision', 'ref')
+            if row.get('agent_update', {}).get('summary') == row['config'].get('goal'):
+                row['config'].pop('goal', None)
+            row['execution_status'] = run_state.get('nodes', {}).get(key, {}).get('status')
+            if key in implementation_states:
+                row['implementation_state'] = implementation_states[key]
+            return row
         if detail in {'overview', 'brief'}:
             row = _project_navigation_node(node)
         elif key in details:
@@ -955,13 +996,22 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
             key: _fields(row, 'id', 'kind', 'goal_refs', 'capability_refs', 'status', 'revision', 'ref')
             for key, row in visible_work.items()
         }),
-        'feedback': without_resource_refs(visible_feedback),
+        'feedback': ({key: _project_feedback_summary(row) for key, row in visible_feedback.items()
+                      if row.get('decision_relevant') is True
+                      or detail == 'use' and (row.get('status') in {'open', 'in_progress', 'blocked'}
+                                              or row.get('applies_to'))}
+                     if compact_projection else without_resource_refs(visible_feedback)),
         **({'resources': resource_context} if resources else {}),
         'historical_feedback': feedback,
         'skills': {**skills, **{key: (_fields(row, 'id', 'summary', 'status', 'entrypoint', 'revision', 'ref')
                                      if current_only else row) for key, row in relevant(work['skill']).items()}},
         'historical_audit': historical,
     }
+    if compact_projection and focus:
+        state['discovery'] = {'available_outside_focus': len(nodes.keys() - related_nodes),
+                              'command': 'veriarbor status --config <config> --view discover',
+                              'additional_feedback': len(visible_feedback) - len(state['feedback']),
+                              'details': 'Repeat with --view research and the same focus.'}
     if decision:
         state['project'].pop('workspace')
         root = state['goals'].get('root', {})
