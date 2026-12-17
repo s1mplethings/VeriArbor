@@ -7,6 +7,12 @@ from contextlib import contextmanager
 class StateStoreError(RuntimeError):
     pass
 
+
+class LockBusy(StateStoreError):
+    def __init__(self, path):
+        super().__init__('run already has an active coordinator')
+        self.path = path
+
 @contextmanager
 def exclusive_file(root, path, *, wait_seconds=0):
     path = pathlib.Path(path).resolve()
@@ -30,7 +36,7 @@ def exclusive_file(root, path, *, wait_seconds=0):
                 break
             except OSError as exc:
                 if time.monotonic() >= deadline:
-                    raise StateStoreError('run already has an active coordinator') from exc
+                    raise LockBusy(path) from exc
                 time.sleep(.01)
         try:
             yield

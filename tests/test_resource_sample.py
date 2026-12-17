@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from veriarbor.resource_sample import main, sample_codex_rollout
+from veriarbor.resource_sample import main, sample_codex_rollout, sample_invocation_ledger
 
 
 FIRST = "2026-12-06T14:00:00Z"
@@ -185,3 +185,52 @@ def test_active_launcher_prefers_rollout_and_recovers_exact_compaction_cost(tmp_
     assert view["latest_request"]["input_tokens"] == 123
     assert view["thread_tokens"]["input_tokens"] is None
     assert view["last_compaction"]["tokens"]["input_tokens"] is None
+
+
+def test_invocation_uses_declared_turns_and_counts_each_response_once(tmp_path, capsys):
+    first = tmp_path / "first.jsonl"
+    second = tmp_path / "second.jsonl"
+    log = tmp_path / "launcher.jsonl"
+
+    def response(thread, turn, ident, inputs, cached):
+        row = usage_record(FIRST, turn, ident, {}, {"input_tokens": 10000}, thread=thread)
+        row["payload"].update(model="sol", usage={
+            "input_tokens": inputs, "cached_input_tokens": cached, "output_tokens": 5,
+            "reasoning_output_tokens": 2,
+        })
+        return row
+
+    work = response("a", "work", "r1", 30, 25)
+    write_rollout(first, response("a", "historical", "prior-work", 1000, 200), work, work)
+    write_rollout(second, response("b", "resume", "r2", 20, 15))
+    write_rollout(log,
+                  {"event": "native_rollout", "thread": "a", "path": str(first)},
+                  {"event": "started", "thread": "a", "time": FIRST, "model": "sol", "reasoning": "low"},
+                  {"event": "native_turn_started", "thread": "a", "turn": "work"},
+                  {"event": "turn_completed", "thread": "a", "turn": "work"},
+                  {"event": "native_rollout", "thread": "b", "path": str(second)},
+                  {"event": "native_rebase_started", "thread": "b", "previous_thread": "a"},
+                  {"event": "native_turn_started", "thread": "b", "turn": "resume", "time": THIRD})
+
+    assert main(["--invocation", str(log)]) == 0
+    view = json.loads(capsys.readouterr().out)
+    assert view["observed_responses"] == 2
+    assert view["tokens"]["input_tokens"] == 50
+    assert view["tokens"]["cached_input_tokens"] == 40
+    assert view["tokens"]["noncached_input_tokens"] == 10
+    assert view["tokens"]["output_tokens"] == 10
+    assert view["tokens"]["reasoning_output_tokens"] == 4
+    assert view["turns_started"] == 2 and view["turns_completed"] == 1
+    assert view["observed_wall_seconds"] == 120
+    assert view["threads"][1]["previous_thread_id"] == "a"
+    assert view["observed_models"] == ["sol"] and view["reasoning_effort"] == "low"
+    assert view["provider_requests"] is None and view["actual_cost"] is None
+
+    write_rollout(second, response("b", "resume", "r1", 20, 15))
+    with pytest.raises(ValueError, match="response ID belongs to different threads"):
+        sample_invocation_ledger(log)
+
+    second.unlink()
+    partial = sample_invocation_ledger(log)
+    assert partial["observed_responses"] == 1
+    assert partial["threads"][1]["observation_issue"] == "FileNotFoundError"

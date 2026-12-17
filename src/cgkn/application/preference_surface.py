@@ -22,6 +22,7 @@ button{cursor:pointer;background:#e5efe8}button[aria-pressed="true"]{background:
 <label>Context <select id="context"><option value="">Global</option></select></label>
 <label>Object <select id="object"><option value="">All objects</option></select></label>
 <button id="reevaluate">Re-evaluate project now</button><div id="fields"></div>
+<section><h2>Questions from project roles</h2><div id="role-questions"></div></section>
 <section><h2>Add guidance at any time</h2><p>Your original text is preserved. An uncertain interpretation requires your confirmation.</p>
 <textarea id="guidance" maxlength="2000" aria-label="Additional guidance"></textarea><button id="save-guidance">Save guidance</button></section>
 <section><h2>Interpretations to confirm</h2><div id="interpretations"></div></section>
@@ -34,8 +35,56 @@ if(location.hash){sessionStorage.setItem(key,location.hash.slice(1));history.rep
 let current=null,dirty=false;
 const el=id=>document.getElementById(id), node=(tag,text)=>{let n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 async function api(suffix='',payload){let response=await fetch(base+suffix,{method:payload?'POST':'GET',headers:{'Authorization':'Bearer '+(sessionStorage.getItem(key)||''),'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined,cache:'no-store'});let data=await response.json();if(!response.ok)throw Error(data.error||'Request rejected');return data;}
-async function save(field,answer,extra={}){const pendingKey=key+':pending:'+field;let saved=sessionStorage.getItem(pendingKey),payload=saved?JSON.parse(saved):null;if(!payload||JSON.stringify(payload.answer)!==JSON.stringify(answer))payload={request_id:crypto.randomUUID(),field_id:field,answer,surface_revision:current.revision,...extra};sessionStorage.setItem(pendingKey,JSON.stringify(payload));try{await api('/evidence',payload);sessionStorage.removeItem(pendingKey);dirty=false;await refresh(true);}catch(e){if(e.message==='PREFERENCE_SURFACE_STALE'){sessionStorage.removeItem(pendingKey);dirty=false;await refresh(true);}el('error').textContent=e.message;}}
-function render(data){current=data;el('error').textContent='';el('title').textContent=data.surface.title;el('goal').textContent=data.goal;el('status').textContent=data.status;
+async function save(field,answer,extra={}){
+    const pendingKey=key+':pending:'+field;
+    const submitted={field_id:field,answer,surface_revision:current.revision,...extra};
+    const saved=sessionStorage.getItem(pendingKey);
+    const pending=saved?JSON.parse(saved):null;
+    const same=pending&&JSON.stringify({...pending,request_id:undefined,surface_revision:undefined})
+        ===JSON.stringify({...submitted,surface_revision:undefined});
+    const payload=same?pending:{request_id:crypto.randomUUID(),...submitted};
+    sessionStorage.setItem(pendingKey,JSON.stringify(payload));
+    try{
+        await api('/evidence',payload);
+        sessionStorage.removeItem(pendingKey);dirty=false;await refresh(true);
+    }catch(e){
+        if(['PREFERENCE_SURFACE_STALE','ROLE_QUESTION_VERSION_CHANGED','ROLE_QUESTION_ANSWER_CHANGED'].includes(e.message)){
+            sessionStorage.removeItem(pendingKey);dirty=false;await refresh(true);
+        }
+        el('error').textContent=e.message;
+    }
+}
+function renderRoleQuestions(questions){
+    const container=el('role-questions');
+    container.replaceChildren();
+    for(const question of questions){
+        const box=node('article');
+        const response=question.response;
+        const extra={question_ref:question.ref};
+        if(response)extra.supersedes=response.ref;
+        box.append(node('h3',question.prompt),node('p',question.decision_impact),
+            node('small','From '+question.author+' · Recommendation '+question.recommendation));
+        if(response)box.append(node('p',response.status==='RETRACTED'?'Answer withdrawn':'Your answer: '+response.answer));
+        for(const option of question.options){
+            const button=node('button',option.label);
+            button.onclick=()=>save(question.field_id,option.label,extra);
+            box.append(node('p',option.consequence),button);
+        }
+        const other=node('input'), reply=node('button','Send own answer'), unsure=node('button','Not sure');
+        other.maxLength=2000;other.setAttribute('aria-label','Answer for '+question.prompt);
+        other.oninput=()=>dirty=true;
+        reply.onclick=()=>save(question.field_id,other.value,extra);
+        unsure.onclick=()=>save(question.field_id,'NOT_SURE',extra);
+        box.append(other,reply,unsure);
+        if(response&&response.status==='ACTIVE'){
+            const withdraw=node('button','Withdraw answer');
+            withdraw.onclick=()=>save(question.field_id,response.answer,{...extra,retract:true});
+            box.append(withdraw);
+        }
+        container.append(box);
+    }
+}
+function render(data){current=data;el('error').textContent='';el('title').textContent=data.surface.title;el('goal').textContent=data.goal;el('status').textContent=data.status;renderRoleQuestions(data.role_questions);
 let selected=el('context').value;let contexts=[...new Set(Object.values(data.specs).map(s=>s.context_scope.context_identity).filter(Boolean))];el('context').replaceChildren(new Option('All contexts',''),...contexts.map(c=>new Option('Context '+c.slice(0,8),c)));el('context').value=selected;
 let selectedObject=el('object').value;let objects=[...new Set(data.surface.fields.filter(f=>f.scope.context_identity===selected).map(f=>f.scope.object_id).filter(Boolean))];el('object').replaceChildren(new Option('All objects',''),...objects.map(o=>new Option(o,o)));el('object').value=objects.includes(selectedObject)?selectedObject:'';
 el('fields').replaceChildren();for(const field of data.surface.fields){if(field.scope.kind!=='GLOBAL'&&field.scope.context_identity!==selected)continue;if(field.scope.kind==='OBJECT_SCOPED'&&field.scope.object_id!==el('object').value)continue;

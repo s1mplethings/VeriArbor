@@ -47,21 +47,36 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
     assert not (tmp_path / "run").exists()
     assert call("start")["provider_dispatched"] is False
     assert call("start")["status"] == "INITIALIZED"
-    record("goal", "inspect", parent="root", capability_refs=["read"])
+    from hashlib import sha256
+
+    assert call("status", "--workspace-evidence", "result.txt") == [
+        {"path": "result.txt", "sha256": sha256(b"result").hexdigest()},
+    ]
+    with pytest.raises(ValueError, match="invalid workspace resource path"):
+        main(["status", "--config", str(config), "--workspace-evidence", "../project.json"])
     record("capability", "read", entrypoint="result.txt", ports={"records": {"type": "array"}})
-    record("capability", "inspect", depends_on=["read"], goal_refs=["inspect"],
-           ports={"result": {"type": "object", "version": 2}})
-    record("feedback", "retained", capability_refs=["inspect"], reason="The old importer drops empty rows")
+    objective = {"behavior": "Inspect all required records", "conditions": "Use one complete input",
+                 "supports": "Every required record is present", "refutes": "A record is omitted"}
+    record("goal", "inspect", parent="root", capability_refs=["read"], test_objective=objective)
+    initial_goal = call("status", "--full")["state"]["goals"]["inspect"]
+    record("goal", "inspect", status="blocked")
+    first_inspect = record("capability", "inspect", depends_on=["read"], goal_refs=["inspect"],
+                           ports={"result": {"type": "object", "version": 2}}, revision="v1")
+    record("feedback", "retained", capability_refs=["inspect"], decision_relevant=True, reason="The old importer drops empty rows")
     record("skill", "review", files=["result.txt"], capability_refs=["inspect"])
     result = record("work", "result", status="ready", capability_refs=["read"], revision="worktree-2")
     assert result == record("work", "result", status="ready", capability_refs=["read"], revision="worktree-2")
 
     full = call("status", "--full")
     state = full["state"]
+    assert state["goals"]["inspect"]["test_semantics_sha256"] == initial_goal["test_semantics_sha256"]
+    assert state["goals"]["inspect"]["ordinary_goal_changes"] == {
+        "semantic_revisions": 0, "status_changes": 1,
+    }
     assert state["nodes"]["inspect"]["depends_on"] == ["read"]
     assert state["nodes"]["inspect"]["agent_update"]["ports"]["result"]["version"] == 2
     assert state["nodes"]["read"]["agent_update"]["entrypoint"] == "result.txt"
-    assert state["goals"]["inspect"]["task_refs"] == ["read", "inspect"]
+    assert set(state["goals"]["inspect"]["task_refs"]) == {"read", "inspect"}
     assert state["requirements"]["R1"]["must"]
     assert state["skills"]["review"]["acceptance_authority"] is False
     assert state["feedback"]["retained"]["reason"] == "The old importer drops empty rows"
@@ -75,9 +90,9 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
     assert apply_context_delta(full, delta) == full
     assert not calls
 
-    record("goal", "unrelated", parent="root", capability_refs=["publish"])
     record("capability", "publish")
-    record("feedback", "publishing", capability_refs=["publish"])
+    record("goal", "unrelated", parent="root", capability_refs=["publish"])
+    record("feedback", "publishing", capability_refs=["publish"], decision_relevant=True)
     record("work", "inspect-again", status="open", goal_refs=["inspect"])
     links = {"goal_refs": ["inspect"], "capability_refs": ["inspect"]}
     record("work", "paused", status="in_progress", **links)
@@ -110,10 +125,10 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
     update = call("status", *focus, "--since", str(snapshot))
     assert set(update["changes"]) == {"recorded_results"}
     assert apply_context_delta(paused, update) == call("status", *focus)
-    record("capability", "inspect", revision="v2")
-    record("feedback", "resolved", status="done", capability_refs=["inspect"])
     record("feedback", "old", status="open", capability_refs=["inspect"], applies_to={"inspect": "v1"})
-    record("feedback", "current", status="open", capability_refs=["inspect"], applies_to={"inspect": "v2"})
+    record("capability", "inspect", revision="v2", base_ref=first_inspect["reference"])
+    record("feedback", "resolved", status="done", capability_refs=["inspect"])
+    record("feedback", "current", status="open", capability_refs=["inspect"], decision_relevant=True, applies_to={"inspect": "v2"})
     overview = call("status")["state"]
     assert set(overview["recorded_results"]) == {"result", "inspect-again"}
     assert set(overview["feedback"]) == {"retained", "publishing", "current"}
@@ -134,6 +149,25 @@ def test_agent_work_reopens_with_full_context_and_no_audit(tmp_path, capsys, mon
     with pytest.raises(ValueError, match="agent work status"):
         main(["record", "--config", str(config), "--record", str(packet)])
     assert not (tmp_path / "run" / "store" / "ordinary" / "first").exists()
+
+    meanings = []
+    for behavior, count in (
+        ("核对操作对象", 1),
+        ("核对操作对象。", 1),
+        ("核对操作对象", 1),
+        ("不得核对操作对象", 2),
+        ("达到 2 mm 后核对操作对象", 3),
+        ("达到 2 cm 后核对操作对象", 4),
+    ):
+        previous = call("status", "--full")["state"]["goals"]["inspect"]
+        record("goal", "inspect", base_ref=previous["agent_update"]["ref"],
+               test_objective={**objective, "behavior": behavior})
+        revised = call("status", "--full")["state"]["goals"]["inspect"]
+        assert revised["agent_update"]["test_objective"]["behavior"] == behavior
+        assert revised["ordinary_goal_changes"]["semantic_revisions"] == count
+        meanings.append(revised["test_semantics_sha256"])
+    assert len(set(meanings[:3])) == 1
+    assert len(set(meanings)) == 4
 
 
 def test_existing_blocked_audit_is_read_and_preserved(tmp_path, capsys):

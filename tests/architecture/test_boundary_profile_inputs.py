@@ -56,15 +56,65 @@ def test_source_drift_preserves_domains_and_exact_hashes():
 def test_drift_keeps_green_component_checks_from_granting_profile(tmp_path, monkeypatch):
     from tools import verify_boundary_closure as verifier
 
-    host, output = tmp_path / 'host', tmp_path / 'evidence'
+    host, gateway, output = (tmp_path / name for name in ('host', 'gateway', 'evidence'))
     (host / 'tests').mkdir(parents=True)
+    (gateway / 'src').mkdir(parents=True)
     snapshots = iter([{'host/test.py': 'first'}, {'host/test.py': 'second'}])
     monkeypatch.setattr(verifier, 'identity', lambda *roots: next(snapshots))
     monkeypatch.setattr(verifier.subprocess, 'call', lambda *args, **kwargs: 0)
     monkeypatch.setattr(sys, 'argv', ['verify_boundary_closure', '--profile', 'request', '--output', str(output),
-                                     '--host-root', str(host)])
+                                     '--host-root', str(host), '--gateway-root', str(gateway),
+                                     '--core-python', sys.executable])
     assert main() == 1
     receipt = json.loads((output / 'TestReceipt.json').read_bytes())
     assert not receipt['passed'] and receipt['source_change_count'] == 1
     assert json.loads((output / receipt['source_changes']).read_bytes()) == [
         {'path': 'host/test.py', 'before': 'first', 'after': 'second'}]
+
+def test_offline_profile_uses_selected_interpreter_and_gateway_source(tmp_path, monkeypatch):
+    import os
+    from tools import verify_boundary_closure as profile
+
+    host, gateway, output, core_python = (
+        tmp_path / name for name in ('host', 'gateway', 'output', 'core-python.exe')
+    )
+    (host / 'tests').mkdir(parents=True)
+    (gateway / 'src').mkdir(parents=True)
+    core_python.touch()
+    monkeypatch.setattr(sys, 'argv', ['verify_boundary_closure', '--profile', 'request', '--output', str(output),
+                                     '--host-root', str(host), '--gateway-root', str(gateway),
+                                     '--core-python', str(core_python)])
+    calls = []
+
+    def run(command, *, cwd, env, **options):
+        calls.append((command[0], cwd, env['PYTHONPATH'].split(os.pathsep)))
+        return 0
+
+    monkeypatch.setattr(profile.subprocess, 'call', run)
+    assert main() == 0
+    assert calls[1][0] == str(core_python)
+    assert calls[0][2] == [str(profile.ROOT / 'tools/offline_guard'), str(profile.ROOT / 'src'),
+                          str(host), str(gateway / 'src')]
+    receipt = json.loads((output / 'TestReceipt.json').read_bytes())
+    assert receipt['roots']['gateway'] == str(gateway)
+    assert receipt['commands'][1]['command'][0] == str(core_python)
+
+
+def test_profile_refuses_an_archived_host_override_of_gateway_source(tmp_path, monkeypatch):
+    from tools import verify_boundary_closure as profile
+
+    host, gateway, fallback, output = (
+        tmp_path / name for name in ('host', 'gateway', 'fallback', 'output')
+    )
+    for directory in (host / 'tests/providers', gateway / 'src', fallback / 'src'):
+        directory.mkdir(parents=True)
+    ingress = host / 'tests/providers/test_text_wire_preflight.py'
+    ingress.write_text(f"sys.path.insert(0, {(fallback / 'src').as_posix()!r})", encoding='utf-8')
+    monkeypatch.setattr(profile, 'GATEWAY', fallback)
+    monkeypatch.setattr(sys, 'argv', ['verify_boundary_closure', '--output', str(output),
+                                     '--host-root', str(host), '--gateway-root', str(gateway),
+                                     '--core-python', sys.executable])
+    assert main() == 2
+    receipt = json.loads((output / 'TestReceipt.json').read_bytes())
+    assert receipt['competing_gateway_source'] == str(fallback / 'src')
+    assert not receipt['commands']

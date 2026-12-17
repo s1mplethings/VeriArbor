@@ -7,9 +7,27 @@ from pathlib import Path
 from cgkn.artifacts.evidence_identity import identity
 from cgkn.orchestration.invalidation import relationship_closure
 from cgkn.protocol.adaptive_context import ContextPacker
+from veriarbor.model import stable_hash
 
 
 SCHEMA = 'VeriArborScopedAgentContext@1'
+
+
+def _goal_prose(text):
+    if text and text.endswith('。') and len(text) > 1 and text[-2].isalpha():
+        return text[:-1]
+    return text
+
+
+def _ordinary_goal_meaning(row):
+    objective = row.get('test_objective')
+    return {
+        'summary': _goal_prose(row.get('summary')),
+        'test_objective': (
+            {key: _goal_prose(value) for key, value in objective.items()}
+            if objective is not None else None
+        ),
+    }
 
 
 def select_scope(tree, plan, selectors, *, archived=(), local=False):
@@ -426,6 +444,11 @@ def project_agent_command(args, parser):
 
     from cgkn.state.project_evidence import record_agent_work
 
+    if args.role_observed and not args.role_inbox:
+        parser.error('--role-observed requires --role-inbox')
+    if args.role_inbox and (args.command != 'status' or not args.focus or args.since or args.evidence or
+                            args.brief or args.full or args.compact or args.agent_context or args.view or args.resources):
+        parser.error('--role-inbox requires ordinary status with explicit --focus and no other view flags')
     if args.resources and (args.command != 'status' or args.evidence):
         parser.error('--resources requires ordinary status without --evidence')
     if (args.full and (args.focus or args.compact or args.brief)
@@ -435,6 +458,9 @@ def project_agent_command(args, parser):
             or args.since and args.evidence):
         parser.error('select one context detail and at most one of --since and --evidence')
     selecting = args.focus or args.since or args.evidence or args.brief or args.full or args.compact or args.agent_context or args.view
+    workspace_evidence = getattr(args, 'workspace_evidence', None)
+    if workspace_evidence and (args.command != 'status' or selecting or args.role_inbox or args.resources):
+        parser.error('--workspace-evidence requires ordinary status without other view flags')
     if selecting and args.command not in {'status', 'resume', 'report'}:
         parser.error('context flags require status, resume or report')
     if args.record and args.command not in {'record', 'register-skill'}:
@@ -454,6 +480,21 @@ def project_agent_command(args, parser):
                  'provider_dispatched': False}
         print(json.dumps(value, ensure_ascii=False))
         return 0
+    elif workspace_evidence:
+        from hashlib import file_digest
+        from cgkn.state.project_evidence import workspace_resource_path
+
+        value = []
+        for name in workspace_evidence:
+            with workspace_resource_path(workspace, name).open('rb') as stream:
+                value.append({'path': name, 'sha256': file_digest(stream, 'sha256').hexdigest()})
+    elif args.role_inbox:
+        from .role_inbox import project_role_inbox, role_wake
+
+        inbox = project_role_inbox(records, project_id=project, role=args.role_inbox, targets=args.focus,
+                                   workspace=workspace, explicit_read=True)
+        observed = json.loads(args.role_observed.read_text(encoding='utf-8-sig')) if args.role_observed else None
+        value = {**inbox, 'messages': role_wake(inbox, observed)}
     elif args.command == 'start':
         if not selected and not initialized:
             store.append_project_record(project, 'project-work-initialization',
@@ -671,11 +712,10 @@ def _resource_context(work, feedback, config, workspace, *, ledger_snapshot):
 def project_work_context(store, config, run, records, *, focus, detail, formal, head,
                          resources=False, decision=False, historical_work=False):
     """Project current structure and recorded facts, without calculating acceptance."""
-    from hashlib import file_digest
 
     from cgkn.providers.budget import TERMINAL_CALL_STATES, _read, configured_ledger_path
     from cgkn.state import StateStoreError
-    from cgkn.state.project_evidence import current_project_record, workspace_resource_path
+    from cgkn.state.project_evidence import current_project_record, live_implementation_hashes
     from cgkn.state.task_feedback import TaskFeedback
     from veriarbor.skills import SkillRegistry
 
@@ -691,42 +731,43 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
 
         audit = store.load_document(project, run, 'goal_acceptance.json', {}) or {}
         run_state = store.load_document(project, run, 'run_state.json', {}) or {}
-        authority = ExecutionAuthority(store, project, run)
-        with authority.read_snapshot():
-            commit = authority.committed_tree()
-            if commit:
-                tree = commit['tree']
-            active = {}
-            failed = set()
-            for event in authority.events():
-                key, kind = event['node_id'], event['event_type']
-                if kind == 'NODE_PERMIT_ISSUED':
-                    active[key] = event['data']['permit']['permit_id']
-                elif kind in {'NODE_COMMITTED', 'NODE_PERMIT_REVOKED'}:
-                    if active.get(key) == event['data'].get('permit_id'):
-                        active.pop(key, None)
-                if kind == 'NODE_EXECUTION_FAILED':
-                    failed.add(key)
-            for key in active:
-                node = authority.node_view(key)
-                if node.get('permit_status') == 'ACTIVE':
-                    pending[key] = _fields(node, 'state', 'permit_id')
-            for key in sorted(failed):
-                try:
-                    result = store.load_result(project, run, key)
-                except StateStoreError:
-                    pending.setdefault(key, {'status': 'OUTCOME_UNAVAILABLE'})
-                    continue
-                if result.status.value == 'UNKNOWN' or (result.error and result.error.details.get('outcome_unknown')):
-                    pending.setdefault(key, {'status': 'UNKNOWN', 'attempt_id': result.attempt_id})
-            if audit:
-                accepted = current_acceptance_view(
-                    store, {**config, 'run_id': run},
-                    Path(config['inputs_and_workspace']['workspace']), authority=authority,
-                ) or {}
-                obligations = accepted.get('obligations', {})
-                certificates = {key: {**cert.as_dict(), 'fingerprint': cert.fingerprint}
-                                for key, cert in qualified_certificates(accepted).items()}
+        if "checker_bindings" in audit or (store.run_dir(project, run) / "NODE_RUNTIME").is_dir():
+            authority = ExecutionAuthority(store, project, run)
+            with authority.read_snapshot():
+                commit = authority.committed_tree()
+                if commit:
+                    tree = commit['tree']
+                active = {}
+                failed = set()
+                for event in authority.events():
+                    key, kind = event['node_id'], event['event_type']
+                    if kind == 'NODE_PERMIT_ISSUED':
+                        active[key] = event['data']['permit']['permit_id']
+                    elif kind in {'NODE_COMMITTED', 'NODE_PERMIT_REVOKED'}:
+                        if active.get(key) == event['data'].get('permit_id'):
+                            active.pop(key, None)
+                    if kind == 'NODE_EXECUTION_FAILED':
+                        failed.add(key)
+                for key in active:
+                    node = authority.node_view(key)
+                    if node.get('permit_status') == 'ACTIVE':
+                        pending[key] = _fields(node, 'state', 'permit_id')
+                for key in sorted(failed):
+                    try:
+                        result = store.load_result(project, run, key)
+                    except StateStoreError:
+                        pending.setdefault(key, {'status': 'OUTCOME_UNAVAILABLE'})
+                        continue
+                    if result.status.value == 'UNKNOWN' or (result.error and result.error.details.get('outcome_unknown')):
+                        pending.setdefault(key, {'status': 'UNKNOWN', 'attempt_id': result.attempt_id})
+                if "checker_bindings" in audit:
+                    accepted = current_acceptance_view(
+                        store, {**config, 'run_id': run},
+                        Path(config['inputs_and_workspace']['workspace']), authority=authority,
+                    ) or {}
+                    obligations = accepted.get('obligations', {})
+                    certificates = {key: {**cert.as_dict(), 'fingerprint': cert.fingerprint}
+                                    for key, cert in qualified_certificates(accepted).items()}
         for key, row in run_state.get('nodes', {}).items():
             if row.get('status') in {'RUNNING', 'UNKNOWN', 'INTERRUPTED_UNKNOWN'}:
                 pending.setdefault(key, _fields(row, 'status', 'latest_result_ref'))
@@ -736,13 +777,22 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         goals['root'] = {'id': 'root', 'goal': config['root_goal']}
     nodes = {node['id']: {**node} for node in tree['nodes']}
     work = {kind: {} for kind in ('work', 'feedback', 'goal', 'capability', 'skill')}
+    goal_changes = defaultdict(lambda: {'semantic_revisions': 0, 'status_changes': 0})
     preferences = {}
     for record in records:
         payload = record['value']['payload']
         if payload['kind'] == 'PROJECT_WORK':
             row = payload['work']
             group = work[row['kind']]
-            group[row['id']] = current_project_record(group.get(row['id'], {}), row, record['reference'])
+            previous = group.get(row['id'])
+            current = current_project_record(previous or {}, row, record['reference'])
+            group[row['id']] = current
+            if row['kind'] == 'goal' and previous:
+                if (previous.get('parent') != current.get('parent')
+                        or _ordinary_goal_meaning(previous) != _ordinary_goal_meaning(current)):
+                    goal_changes[row['id']]['semantic_revisions'] += 1
+                if previous.get('status', 'open') != current.get('status', 'open'):
+                    goal_changes[row['id']]['status_changes'] += 1
         elif payload['kind'] == 'PREFERENCE':
             supersedes = payload.get('supersedes')
             if supersedes:
@@ -755,6 +805,15 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         parent = {'parent_goal_id': row['parent']} if key not in goals and 'parent' in row else {}
         goals[key] = {**goal, 'id': key, **parent,
                       'agent_update': row}
+        if detail == 'full':
+            goals[key]['ordinary_goal_changes'] = dict(goal_changes[key])
+        if 'test_objective' in row:
+            current = goals[key]
+            current['test_semantics_sha256'] = stable_hash({
+                'id': key, 'parent': current.get('parent_goal_id'),
+                'requirements': current.get('requirement_refs', []),
+                **_ordinary_goal_meaning(row),
+            })
     for key, row in work['capability'].items():
         node = nodes.get(key, {'id': key, 'capability_ref': key,
                                'config': {} if decision else {'goal': row['summary']}})
@@ -848,8 +907,10 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         historical['tree_ref'] = store.evidence_reference(source / 'capability_tree.json')
     archived_nodes = {}
     archived_source = source / 'run_state.json'
+    work_archive_refs = {ref for row in selected_work.values() for ref in row.get('capability_refs', ())}
     for key, entries in archives.items():
-        if not entries or (current_only and f'node:{key}' not in focus and f'archive:{key}' not in focus):
+        if not entries or (current_only and key not in work_archive_refs and
+                           f'node:{key}' not in focus and f'archive:{key}' not in focus):
             continue
         last = entries[-1]
         archived_nodes[key] = {
@@ -869,7 +930,7 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         if show_detail and goal['id'] in attention_goals:
             return {**goal, **({'task_refs': [key for key in goal['task_refs'] if key in related_nodes]}
                                if 'task_refs' in goal else {})}
-        row = _fields(goal, 'id', 'goal', 'parent_goal_id', 'requirement_refs')
+        row = _fields(goal, 'id', 'goal', 'parent_goal_id', 'requirement_refs', 'test_semantics_sha256')
         if update := goal.get('agent_update'):
             row['agent_update'] = _fields(update, 'summary', 'status', 'ref')
             if row.get('goal') == update['summary']:
@@ -882,14 +943,9 @@ def project_work_context(store, config, run, records, *, focus, detail, formal, 
         expected = nodes[key].get('agent_update', {}).get('implementation_identities', {})
         if not expected:
             continue
-        for name in expected.keys() - live_hashes.keys():
-            try:
-                with workspace_resource_path(workspace, name).open('rb') as stream:
-                    live_hashes[name] = file_digest(stream, 'sha256').hexdigest()
-            except (OSError, ValueError):
-                live_hashes[name] = None
-        implementation_states[key] = ('digest_verified' if all(live_hashes[name] == digest
-                                      for name, digest in expected.items()) else 'implementation_changed')
+        actual = live_implementation_hashes(workspace, expected, live_hashes)
+        implementation_states[key] = 'digest_verified' if actual == expected else 'implementation_changed'
+
 
     def describe_node(key, node):
         if compact_projection:

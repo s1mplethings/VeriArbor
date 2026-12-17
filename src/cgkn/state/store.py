@@ -79,6 +79,51 @@ class FileRunStore:
             path.mkdir(parents=True, exist_ok=True)
         return path
 
+    def project_authority(self, project_id):
+        path = self.project_dir(project_id, create=False) / 'role-authority.json'
+        return _read_snapshot(path) if path.is_file() else None
+
+    def bind_project_roles(self, project_id, public_keys):
+        """Trusted Host provisioning. Record the exact inherited history boundary."""
+        from .role_authority import role_key_map
+
+        keys = role_key_map(public_keys)
+        root = self.project_dir(project_id)
+        with self.exclusive_file(root / 'writer.lock', wait_seconds=10):
+            existing = self.project_authority(project_id)
+            if existing:
+                if existing['keys'] != keys:
+                    raise ValueError('PROJECT_ROLE_AUTHORITY_ALREADY_BOUND')
+                return existing
+            history = self.project_records(project_id)
+            policy = {'keys': keys, 'activation_sequence': len(history),
+                      'inherited_head': history[-1]['reference'] if history else None}
+            self.immutable_json(root / 'role-authority.json', policy)
+            return policy
+
+    @staticmethod
+    def _validate_project_role_history(project_id, policy, records):
+        if policy is None:
+            if any('role_proof' in entry['value'] for entry in records):
+                raise StateStoreError('PROJECT_ROLE_AUTHORITY_REQUIRED')
+            return
+        from .role_authority import index_feedback_owner, verify_role
+
+        activation = policy['activation_sequence']
+        if (type(activation) is not int or not 0 <= activation <= len(records)
+                or (records[activation - 1]['reference'] if activation else None) != policy['inherited_head']):
+            raise StateStoreError('PROJECT_ROLE_LEGACY_HEAD_MISMATCH')
+        feedback_owners = {}
+        for index, entry in enumerate(records):
+            value = entry['value']
+            proof = value.get('role_proof')
+            if index < activation:
+                if proof is not None:
+                    raise StateStoreError('PROJECT_ROLE_PROOF_BEFORE_BINDING')
+                continue
+            verify_role(project_id, policy, value['request_id'], value['payload'], proof, feedback_owners)
+            index_feedback_owner(feedback_owners, value['payload'], proof)
+
     def project_records(self, project_id):
         root = self.project_dir(project_id, create=False)
         path = root / 'history.json'
@@ -97,9 +142,10 @@ class FileRunStore:
                 raise StateStoreError('PROJECT_EVIDENCE_LINEAGE_MISMATCH')
             result.append({'reference': reference, 'value': value})
             previous = reference
+        self._validate_project_role_history(project_id, self.project_authority(project_id), result)
         return result
 
-    def append_project_record(self, project_id, request_id, payload, *, check=None):
+    def append_project_record(self, project_id, request_id, payload, *, check=None, role_signer=None):
         """Single atomic history commit; retries reuse the same immutable event."""
         from datetime import datetime, timezone
         from veriarbor.model import stable_hash
@@ -111,8 +157,24 @@ class FileRunStore:
         with self.exclusive_file(root / 'writer.lock', wait_seconds=10):
             history = self.project_records(project_id)
             prior = next((r for r in history if r['value']['request_id'] == request_id), None)
+            policy = self.project_authority(project_id)
+            proof = None
+            if policy is not None:
+                from .role_authority import index_feedback_owner, role_proof, verify_role
+
+                if role_signer is not None:
+                    role, sign = role_signer
+                    proof = role_proof(project_id, policy, request_id, payload, role, sign)
+                before = prior['value']['sequence'] if prior else len(history)
+                feedback_owners = {}
+                for entry in history[policy['activation_sequence']:before]:
+                    event = entry['value']
+                    index_feedback_owner(feedback_owners, event['payload'], event.get('role_proof'))
+                verify_role(project_id, policy, request_id, payload, proof, feedback_owners)
+            elif role_signer is not None:
+                raise ValueError('PROJECT_ROLE_AUTHORITY_REQUIRED')
             if prior:
-                if prior['value']['payload'] != payload:
+                if prior['value']['payload'] != payload or proof != prior['value'].get('role_proof'):
                     raise ValueError('PROJECT_REQUEST_ID_CONFLICT')
                 return prior['reference']
             if check is not None:
@@ -123,6 +185,8 @@ class FileRunStore:
             value = {'project_id': project_id, 'request_id': request_id,
                 'sequence': len(history), 'previous_ref': history[-1]['reference'] if history else None,
                 'timestamp': datetime.now(timezone.utc).isoformat(), 'payload': payload}
+            if proof is not None:
+                value['role_proof'] = proof
             if path.exists():
                 orphan = _read_snapshot(path)
                 if any(orphan[k] != value[k] for k in value if k != 'timestamp'):
@@ -134,35 +198,49 @@ class FileRunStore:
             return reference
 
     def export_project_metadata(self, project_id):
-        """Export this store's project history, excluding credentials and execution claims."""
-        return {'kind':'ProjectEvidenceArchive', 'version':1, 'project_id':project_id,
-                'records':self.project_records(project_id)}
+        """Export project history and its public binding, excluding credentials."""
+        policy = self.project_authority(project_id)
+        archive = {'kind': 'ProjectEvidenceArchive', 'version': 2 if policy else 1, 'project_id': project_id,
+                   'records': self.project_records(project_id)}
+        if policy:
+            archive['role_authority'] = policy
+        return archive
 
     def restore_project_metadata(self, project_id, archive):
         import hashlib
-        if (set(archive) != {'kind','version','project_id','records'} or
-                archive['kind']!='ProjectEvidenceArchive' or archive['version']!=1 or
-                archive['project_id']!=project_id or len(archive['records'])>10000):
+
+        base = {'kind', 'version', 'project_id', 'records'}
+        version = archive.get('version')
+        if (version not in (1, 2) or set(archive) != (base | {'role_authority'} if version == 2 else base)
+                or archive['kind'] != 'ProjectEvidenceArchive' or archive['project_id'] != project_id
+                or len(archive['records']) > 10000):
             raise ValueError('PROJECT_ARCHIVE_LINEAGE_MISMATCH')
-        root=self.project_dir(project_id)
-        with self.exclusive_file(root/'metadata.lock',wait_seconds=10):
-            with self.exclusive_file(root/'writer.lock',wait_seconds=10):
-                current=self.project_records(project_id)
-                if current and current!=archive['records']:
+        root = self.project_dir(project_id)
+        with self.exclusive_file(root / 'metadata.lock', wait_seconds=10):
+            with self.exclusive_file(root / 'writer.lock', wait_seconds=10):
+                policy = self.project_authority(project_id)
+                if archive.get('role_authority') != policy:
+                    raise ValueError('PROJECT_ROLE_AUTHORITY_REQUIRED' if policy is None
+                                     else 'PROJECT_ROLE_ARCHIVE_BINDING_MISMATCH')
+                current = self.project_records(project_id)
+                records = archive['records']
+                permitted_prefix = version == 2 and current == records[:len(current)]
+                if current and current != records and not permitted_prefix:
                     raise ValueError('PROJECT_RESTORE_CANNOT_REPLACE_HISTORY')
-                previous=None
-                for number,record in enumerate(archive['records']):
-                    value,reference=record['value'],record['reference']
-                    path=(self.root/reference['path']).resolve()
-                    raw=(json.dumps(value,indent=2,sort_keys=True,ensure_ascii=False)+'\n').encode()
-                    if (not path.is_relative_to(root/'evidence') or value['project_id']!=project_id or
-                            value['sequence']!=number or value['previous_ref']!=previous or
-                            hashlib.sha256(raw).hexdigest()!=reference['sha256']):
+                previous = None
+                for number, record in enumerate(records):
+                    value, reference = record['value'], record['reference']
+                    path = (self.root / reference['path']).resolve()
+                    raw = (json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + '\n').encode()
+                    if (not path.is_relative_to(root / 'evidence') or value['project_id'] != project_id
+                            or value['sequence'] != number or value['previous_ref'] != previous
+                            or hashlib.sha256(raw).hexdigest() != reference['sha256']):
                         raise ValueError('PROJECT_ARCHIVE_CONTENT_MISMATCH')
-                    previous=reference
-                for record in archive['records']:
-                    self.immutable_json(self.root/record['reference']['path'],record['value'])
-                self.atomic_json(root/'history.json',{'records':[r['reference'] for r in archive['records']]})
+                    previous = reference
+                self._validate_project_role_history(project_id, policy, records)
+                for record in records:
+                    self.immutable_json(self.root / record['reference']['path'], record['value'])
+                self.atomic_json(root / 'history.json', {'records': [r['reference'] for r in records]})
 
     def bind_experiment(self, project_id, run_id, binding, input_refs):
         from veriarbor.strategy import input_set_identity

@@ -140,7 +140,7 @@ def validate_surface(value, specs):
 @_serialized
 def initialize(store, project_id, goal='', authority_id='operator', authority_role='OPERATOR'):
     """Operator configuration; never callable from an Agent proposal or UI payload."""
-    if store.project_records(project_id):
+    if any(row["value"]["payload"]["kind"] == "INITIALIZE" for row in store.project_records(project_id)):
         return
     if authority_role not in {'OPERATOR', 'CREATOR'}:
         raise ValueError('PREFERENCE_AUTHORITY_ROLE_INVALID')
@@ -150,6 +150,8 @@ def initialize(store, project_id, goal='', authority_id='operator', authority_ro
 
 
 def projection(store, project_id, context=None, object_id=None):
+    from .role_questions import project_role_questions
+
     records = store.project_records(project_id)
     result = {'project_id': project_id, 'goal': '', 'specs': {}, 'spec_refs': {}, 'routing_decisions': [], 'surface': {'title':'Project preferences',
         'sections': [], 'fields': [], 'questions': []}, 'preferences': [], 'history': [], 'conflicts': [],
@@ -159,7 +161,9 @@ def projection(store, project_id, context=None, object_id=None):
     for record in records:
         value = record['value']['payload']; kind = value['kind']; ref = record['reference']
         if kind == 'INITIALIZE':
-            result.update(goal=value['goal'], authority=value['authority'])
+            result['authority'] = value['authority']
+            if result['goal_identity'] is None:
+                result['goal'] = value['goal']
         elif kind == 'AGENT':
             if 'goal' in value:
                 result.update(goal=value['goal'], goal_identity=stable_hash(value['goal']))
@@ -224,7 +228,11 @@ def projection(store, project_id, context=None, object_id=None):
         and q['impact'] * q['uncertainty'] * q['relevance'] > .1
         and applicable(next(f['scope'] for f in result['surface']['fields'] if f['id']==q['field_id']), context, object_id)],
         key=lambda q: -(q['impact'] * q['uncertainty'] * q['relevance']))[:3]
-    result['status'] = 'Pending Re-evaluation' if result['pending_refs'] else 'Needs Input' if result['questions'] else 'Confirmed' if result['preferences'] else 'Unknown'
+    result['role_questions'] = project_role_questions(records)
+    unanswered = any(not row['response'] or row['response']['status'] == 'RETRACTED'
+                     for row in result['role_questions'])
+    result['status'] = 'Pending Re-evaluation' if result['pending_refs'] else 'Needs Input' if (
+        result['questions'] or unanswered) else 'Confirmed' if result['preferences'] else 'Unknown'
     result['revision'] = stable_hash([r['reference'] for r in records])
     return result
 
@@ -247,7 +255,10 @@ def _answer(field, answer):
 @_serialized
 def submit(store, project_id, payload, *, authority):
     """Validated human boundary. Authority is server-bound, never request supplied."""
-    allowed = {'request_id', 'field_id', 'answer', 'raw_text', 'scope', 'supersedes', 'retract', 'surface_revision', 'interprets'}
+    from .role_questions import PREFIX, project_role_questions
+
+    allowed = {'request_id', 'field_id', 'answer', 'raw_text', 'scope', 'supersedes', 'retract', 'surface_revision',
+               'interprets', 'question_ref'}
     if set(payload) - allowed or not {'request_id','field_id','answer','surface_revision'} <= set(payload):
         raise ValueError('PREFERENCE_PAYLOAD_INVALID')
     if type(payload.get('retract',False)) is not bool:
@@ -262,12 +273,31 @@ def submit(store, project_id, payload, *, authority):
         if previous['value']['payload'].get('submission') != payload:
             raise ValueError('PROJECT_REQUEST_ID_CONFLICT')
         return previous['reference']
-    if payload['surface_revision'] != view['revision']:
+    field_id = payload['field_id']
+    role_question = isinstance(field_id, str) and field_id.startswith(PREFIX)
+    if not role_question and payload['surface_revision'] != view['revision']:
         raise ValueError('PREFERENCE_SURFACE_STALE')
+    if not role_question and 'question_ref' in payload:
+        raise ValueError('ROLE_QUESTION_REFERENCE_INVALID')
     raw = payload.get('raw_text', '')
     if raw:
         _text(raw)
-    if payload['field_id'] == '_guidance':
+    def check_question(questions):
+        question = next((row for row in questions if row['field_id'] == field_id), None)
+        if question is None or payload.get('question_ref') != question['ref']:
+            raise ValueError('ROLE_QUESTION_VERSION_CHANGED')
+        response = question['response']
+        if payload.get('supersedes') != (response['ref'] if response else None):
+            raise ValueError('ROLE_QUESTION_ANSWER_CHANGED')
+
+    if role_question:
+        check_question(view['role_questions'])
+        if 'scope' in payload or 'interprets' in payload:
+            raise ValueError('ROLE_QUESTION_SCOPE_IS_BOUND')
+        field = {'id': field_id, 'spec_id': field_id, 'type': 'short-text', 'options': [],
+                 'scope': {'kind': 'CONTEXT_SCOPED', 'context_identity': field_id}}
+        claim = field_id
+    elif field_id == '_guidance':
         field = {'id':'_guidance', 'spec_id':'_guidance', 'type':'short-text', 'options':[],
             'scope':scope(payload.get('scope', {'kind':'GLOBAL'}))}
         raw = _text(raw or payload['answer'])
@@ -304,6 +334,10 @@ def submit(store, project_id, payload, *, authority):
         'authority':authority, 'confidence':'UNKNOWN' if answer=='NOT_SURE' else 'HIGH',
         'status':'RETRACTED' if payload.get('retract') else 'ACTIVE', 'supersedes':supersedes,
         'submission':deepcopy(payload), 'interprets':interprets}
+    if role_question:
+        evidence['role_question_ref'] = payload['question_ref']
+        return store.append_project_record(project_id, 'human:'+payload['request_id'], evidence,
+                                           check=lambda history: check_question(project_role_questions(history)))
     return store.append_project_record(project_id, 'human:'+payload['request_id'], evidence)
 
 
@@ -570,11 +604,12 @@ def _observation_evidence(observation):
     evidence = observation.get('evidence', [])
     if not isinstance(evidence, list) or observation['kind'] == 'observed' and not evidence:
         raise ValueError('observed results require at least one workspace evidence reference')
-    for ref in evidence:
+    for index, ref in enumerate(evidence, 1):
         if (not isinstance(ref, dict) or set(ref) != {'path', 'sha256'}
                 or not isinstance(ref['path'], str) or not isinstance(ref['sha256'], str)
                 or len(ref['sha256']) != 64 or any(char not in '0123456789abcdef' for char in ref['sha256'])):
-            raise ValueError('invalid observation evidence reference')
+            raise ValueError(f'invalid observation evidence reference at entry {index}; '
+                             'use ordinary status --workspace-evidence for the cited file')
     return evidence
 
 
@@ -661,6 +696,8 @@ def _check_project_structure(store, project_id, run_id, workspace, history, work
 
     structural = {'parent', 'depends_on', 'goal_refs', 'capability_refs', 'revision',
                   'entrypoint', 'ports', 'files', 'limits', 'evidence', 'implementation_identities'}
+    if kind == 'goal' and 'test_objective' in candidate:
+        structural.update({'summary', 'test_objective'})
     retirement = changed('status') and 'retired' in {candidate.get('status'), previous.get('status')}
     if group is not None and previous.get('ref') and (retirement or any(changed(f) for f in structural)):
         if reference != previous['ref']:
@@ -727,6 +764,22 @@ def _check_project_structure(store, project_id, run_id, workspace, history, work
             raise ValueError('PROJECT_CAPABILITY_IMPLEMENTATION_CHANGED')
 
 
+def live_implementation_hashes(workspace, expected, cache=None):
+    """Read live identities for the already registered paths only."""
+    from hashlib import file_digest
+
+    if cache is None:
+        cache = {}
+    for name in expected:
+        if name not in cache:
+            try:
+                with workspace_resource_path(workspace, name).open('rb') as stream:
+                    cache[name] = file_digest(stream, 'sha256').hexdigest()
+            except (OSError, ValueError):
+                cache[name] = None
+    return {name: cache[name] for name in expected}
+
+
 def _implementation(workspace, record):
     from hashlib import file_digest
 
@@ -741,20 +794,24 @@ def _implementation(workspace, record):
     return identities
 
 
-def record_agent_work(store, project_id, run_id, workspace, record):
+def record_agent_work(store, project_id, run_id, workspace, record, *, role_signer=None):
     """Record the Agent's work in project history without assigning audit authority."""
     from pathlib import Path
+    from .role_authority import validate_test_objective
+    from .role_questions import validate_question
 
     if not isinstance(record, dict):
         raise ValueError('project record must be an object')
     allowed = {'id', 'kind', 'summary', 'reason', 'goal_refs', 'capability_refs', 'files',
                'parent', 'depends_on', 'ports', 'entrypoint', 'status', 'revision', 'resource_refs',
-               'base_ref', 'applies_to', 'observation', 'decision_relevant', 'limits', 'evidence'}
+               'base_ref', 'applies_to', 'observation', 'decision_relevant', 'limits', 'evidence', 'question',
+               'test_objective'}
     if record.keys() - allowed:
         raise ValueError('unknown project record fields: ' + ', '.join(sorted(record.keys() - allowed)))
     kind = record.get('kind')
     if kind not in {'work', 'feedback', 'goal', 'capability', 'skill'}:
         raise ValueError('project record kind must be work, feedback, goal, capability or skill')
+    validate_test_objective(record)
     if kind == 'work':
         pointer_fields = {'id', 'kind', 'goal_refs', 'capability_refs', 'status', 'revision', 'base_ref'}
         if record.keys() - pointer_fields:
@@ -800,6 +857,12 @@ def record_agent_work(store, project_id, run_id, workspace, record):
         raise ValueError('feedback applies_to must map capability IDs to revisions')
     if 'observation' in record and kind != 'feedback':
         raise ValueError('project observations belong to feedback')
+    if 'question' in record:
+        if kind != 'feedback' or role_signer is None:
+            raise ValueError('ROLE_QUESTION_REQUIRES_SIGNED_FEEDBACK')
+        validate_question(record['question'])
+        if record['question'] is not None and not (record.get('goal_refs') or record.get('capability_refs')):
+            raise ValueError('ROLE_QUESTION_REQUIRES_PROJECT_SCOPE')
     if 'decision_relevant' in record and (kind != 'feedback' or type(record['decision_relevant']) is not bool):
         raise ValueError('decision_relevant must be a feedback boolean')
     if {'limits', 'evidence'} & record.keys() and kind != 'capability':
@@ -831,7 +894,8 @@ def record_agent_work(store, project_id, run_id, workspace, record):
         current = next(revisions, None)
         if 'base_ref' in record and base_ref != (current['reference'] if current else None):
             raise ValueError('PROJECT_WORK_BASE_CHANGED: read the current record before revising')
-        if current and current['value']['payload']['work'] == work:
+        if (current and current['value']['payload']['work'] == work
+                and (role_signer is None or current['value'].get('role_proof'))):
             return current['reference']
         _check_project_structure(store, project_id, run_id, workspace, history, work, base_ref)
         if 'observation' in record:
@@ -853,5 +917,8 @@ def record_agent_work(store, project_id, run_id, workspace, record):
         return None
 
     # A cited base distinguishes an intentional return to an earlier state from a retry.
-    request = 'project-work:' + stable_hash(payload if 'base_ref' in payload else work)
-    return store.append_project_record(project_id, request, payload, check=check)
+    identity = payload if 'base_ref' in payload else work
+    if role_signer is not None:
+        identity = [role_signer[0], identity]
+    request = 'project-work:' + stable_hash(identity)
+    return store.append_project_record(project_id, request, payload, check=check, role_signer=role_signer)

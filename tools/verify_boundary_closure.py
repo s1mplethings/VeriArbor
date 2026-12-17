@@ -71,26 +71,43 @@ def main():
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--host-root',type=Path,default=HOST,help='explicit Host checkout for the declared profile')
     parser.add_argument('--gateway-root',type=Path,default=GATEWAY,help='explicit Gateway checkout for the full profile')
+    parser.add_argument('--core-python',type=Path,default=ROOT/'.venv/Scripts/python.exe',
+                        help='installed Core test interpreter for the declared profile')
     args=parser.parse_args();out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
     host_root,gateway_root=args.host_root.resolve(),args.gateway_root.resolve()
     roots={'core':str(ROOT),'host':str(host_root),'gateway':str(gateway_root)}
     receipt=dict(task='VERIARBOR_GENERIC_BOUNDARY_CLOSURE_V1',profile=args.profile,roots=roots,
                  closure_qualification='NOT_GRANTED: test profile alone does not establish C01-C10')
-    required=[host_root/'tests']
+    core_python=args.core_python.resolve()
+    directories=[host_root/'tests',gateway_root/'src']
+    files=[core_python]
     if args.profile=='full':
-        required.extend([host_root/MANIFEST,gateway_root/'src',gateway_root/'tests'])
-    missing=[str(path) for path in required if not path.exists()]
+        directories.append(gateway_root/'tests')
+        files.append(host_root/MANIFEST)
+    missing=[str(path) for path in directories if not path.is_dir()]
+    missing.extend(str(path) for path in files if not path.is_file())
     if missing:
         receipt.update(passed=False,commands=[],missing_prerequisites=missing)
         (out/'TestReceipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
         print('Missing profile prerequisites:',*missing,sep='\n',file=sys.stderr)
+        return 2
+    # The archived ingress test prepends a fixed Gateway source before importing.
+    # An extant fallback at that path would bypass the explicitly identified tree.
+    gateway_fallback = GATEWAY.resolve() / 'src'
+    legacy_ingress = host_root / 'tests/providers/test_text_wire_preflight.py'
+    if (gateway_fallback != gateway_root / 'src' and gateway_fallback.is_dir()
+            and legacy_ingress.is_file()
+            and str(gateway_fallback.as_posix()).casefold() in legacy_ingress.read_text(encoding='utf-8').casefold()):
+        receipt.update(passed=False, commands=[], competing_gateway_source=str(gateway_fallback))
+        (out/'TestReceipt.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
+        print(f'Archived Host test would bypass the selected Gateway source: {gateway_fallback}', file=sys.stderr)
         return 2
     before=identity(host_root,gateway_root)
     (out/'source-identity.json').write_text(json.dumps(before,indent=2),encoding='utf-8')
     env=dict(os.environ)
     guard=ROOT/'tools/offline_guard'
     env['CGKN_OFFLINE_GUARD_PATH']=str(guard)
-    env['PYTHONPATH']=os.pathsep.join(map(str,[guard,ROOT/'src',host_root]))
+    env['PYTHONPATH']=os.pathsep.join(map(str,[guard,ROOT/'src',host_root,gateway_root/'src']))
     env['PATH']='D:/anaconda;D:/anaconda/Library/bin;D:/anaconda/Scripts;'+env['PATH']
     env['CGKN_PYTEST_PROGRESS']='0'
     request=['tests/providers/test_default_request_packing.py','tests/providers/test_gateway_client.py','tests/providers/test_text_wire_preflight.py','tests/protocol/test_adaptive_context.py']
@@ -112,7 +129,7 @@ def main():
             print(error,file=sys.stderr)
             return 2
     commands=[('host',host_root,['D:/anaconda/python.exe','-m','pytest',*host,'--run-profile-marked','-m','not live_provider and not provider and not stress and not soak and not benchmark and not longrun and not long_journey','-q']),
-        ('core',ROOT,[str(ROOT/'.venv/Scripts/python.exe'),'-m','pytest','tests','-q'])]
+        ('core',ROOT,[str(core_python),'-m','pytest','tests','-q'])]
     if args.profile=='full':
         commands.append(('gateway',gateway_root,['D:/anaconda/python.exe','-m','pytest','tests','-q','-p','no:pytest-qt','-p','no:opik','-p','no:langsmith','-p','no:dash']))
         commands.append(('product-direction',host_root,['D:/anaconda/python.exe','scripts/product_direction_gate.py']))

@@ -907,6 +907,8 @@ def main(argv=None):
     ap.add_argument('--since', type=Path, help='status: compare with the given full scoped snapshot')
     ap.add_argument('--evidence', nargs=2, metavar=('STORE_PATH', 'SHA256'),
                     help='status: read exact bytes of an original cited by the focused view')
+    ap.add_argument('--workspace-evidence', action='append', metavar='RELATIVE_FILE',
+                    help='ordinary status: calculate an evidence reference for each cited workspace file')
     ap.add_argument('--local',action='store_true',help='preflight/start: initialize for local Project Agent work without a Provider')
     ap.add_argument('--proposal',type=Path,help='resume: submit a local {base, proposal} packet, including bounded Port rebind or optional branch retirement')
     ap.add_argument('--source',help='record the actual author/source of a prepared proposal')
@@ -916,13 +918,21 @@ def main(argv=None):
     ap.add_argument('--audit', action='store_true', help='use the explicit formal audit workflow')
     ap.add_argument('--full', action='store_true', help='read complete current project context')
     ap.add_argument('--record', type=Path, help='JSON project record for record or register-skill')
+    ap.add_argument('--role-inbox', choices=('sunshine', 'capability', 'worm'),
+                    help='ordinary status: public messages affecting the selected role')
+    ap.add_argument('--role-observed', type=Path,
+                    help='ordinary role status: an exact observation receipt to suppress acknowledged messages')
     args=ap.parse_args(argv)
     audit = (args.audit or args.proposal or args.feedback or args.revision
              or args.adopt_project or args.next_run or args.command not in
              {'prepare', 'preflight', 'start', 'resume', 'status', 'report', 'record', 'register-skill'})
+    if args.workspace_evidence and audit:
+        ap.error('--workspace-evidence requires ordinary status')
     if not audit:
         from cgkn.application.agent_context import project_agent_command
         return project_agent_command(args, ap)
+    if args.role_inbox or args.role_observed:
+        ap.error('--role-inbox and --role-observed require ordinary status')
     if args.resources or args.view:
         ap.error('--resources and --view require ordinary status')
     if args.full or args.record or args.command == 'record':
