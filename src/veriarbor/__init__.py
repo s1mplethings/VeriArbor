@@ -1,5 +1,5 @@
 """Certified Block boundaries. Hosts retain execution and evidence authority."""
-__version__ = "0.1.0a11+nativehandoff.8"
+__version__ = "0.1.0a11+nativehandoff.9"
 
 from .block import Block
 from .port import Port

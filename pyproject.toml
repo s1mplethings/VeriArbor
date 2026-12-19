@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "veriarbor"
-version = "0.1.0a11+nativehandoff.8"
+version = "0.1.0a11+nativehandoff.9"
 description = "A project-native framework for growing verifiable goals, capabilities and implementation"
 requires-python = ">=3.11"
 readme = "README.md"

@@ -123,6 +123,17 @@ def test_role_repairs_rejected_proposal_in_thread_without_redelivering_history(t
     assert "native_role_proposal_rejected" in evidence
 
 
+def test_role_lookup_is_not_acknowledged_and_diagnostic_names_only_mistaken_subject(tmp_path):
+    scope = {"messages": {"feedback:current": {}}}
+    result = json.dumps({"decision": "Cite an older finding", "record": None,
+                         "observed_subjects": ["feedback:current", "feedback:looked-up"]})
+    path = tmp_path / "receipt.json"
+    with pytest.raises(ValueError, match=r'Remove these exact keys.*\["feedback:looked-up"\]') as error:
+        native.commit_role_turn(None, result, scope, None, signer=None, observed_output=path)
+    assert "feedback:current" not in str(error.value)
+    assert not path.exists()
+
+
 def test_role_wait_rechecks_scope_until_update_without_model(monkeypatch):
     scopes = iter(({"messages": {}}, {"messages": {"feedback:peer": {}}}))
     clock = []

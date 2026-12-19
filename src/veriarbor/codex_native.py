@@ -1096,6 +1096,8 @@ def role_turn(server, thread, cwd, task, scope, output, *, config=None, previous
             correction = (
                 "The Store rejected that proposal. Correct its JSON in this thread without repeating tools, "
                 "changing the research judgment, or acknowledging undelivered subjects. "
+                "A record read using a tool can inform the decision but is not a current inbox delivery. "
+                "Use an empty observed_subjects list if none of those deliveries were observed. "
                 "Return the complete corrected proposal. Validation error: " + reason
             )
             turn = server.call("turn/start", {"threadId": thread, "cwd": str(cwd),
@@ -1207,9 +1209,11 @@ def commit_role_turn(config, final, inbox, previous, *, signer, observed_output,
     if context is not None and (context != "fresh" or not action):
         raise ValueError("A fresh role context requires a next action")
     subjects = value["observed_subjects"]
-    if (not isinstance(subjects, list) or
-            any(not isinstance(subject, str) or subject not in inbox["messages"] for subject in subjects)):
+    if not isinstance(subjects, list) or any(not isinstance(subject, str) for subject in subjects):
         raise ValueError("Role acknowledgements must name delivered subjects")
+    if unknown := sorted(set(subjects) - inbox["messages"].keys()):
+        raise ValueError("Role acknowledgements must name delivered subjects. "
+                         "Remove these exact keys from observed_subjects: " + json.dumps(unknown))
     references = {subject: inbox["messages"][subject]["ref"] for subject in subjects}
     receipt = role_observation(inbox, observed_refs=references, previous=previous, watch=value.get("watch"))
     if action is not None:
