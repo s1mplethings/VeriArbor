@@ -82,6 +82,7 @@ def project_role_state(current, targets, root_goal, workspace, pending):
         "capability:" + subject.split(":", 1)[1] for subject in selected
         if subject.startswith(("capability:", "implementation:"))
     }
+    direct = work | goals | capabilities
     goals.update(
         f"goal:{key}" for subject in capabilities for key in current.get(subject, {}).get("goal_refs", ())
     )
@@ -106,15 +107,17 @@ def project_role_state(current, targets, root_goal, workspace, pending):
         if subject not in current:
             continue
         row = current[subject]
-        fields = (*_PUBLIC_FIELDS, "ref", "parent", "evidence_refs")
-        if subject in capabilities:
+        fields = ("summary", "status", "revision", "goal_refs", "capability_refs", "ref", "parent")
+        if subject in direct:
+            fields = (*_PUBLIC_FIELDS, "ref", "parent", "evidence_refs")
+        if subject in capabilities and subject in direct:
             fields = (*fields, *_CAPABILITY_DETAILS)
         snapshots[subject] = {
             field: row[field] for field in fields
             if field in row and row[field] != pending.get(subject, {}).get(field)
         }
         expected = row.get("implementation_identities", {})
-        if subject in capabilities and expected and workspace is not None:
+        if subject in capabilities and subject in direct and expected and workspace is not None:
             actual = live_implementation_hashes(workspace, expected, live_cache)
             snapshots[subject]["implementation"] = {
                 "registered": expected, "current": actual,
@@ -222,6 +225,38 @@ def role_wake(inbox, observed=None):
     }
 
 
+def role_delivery(inbox, current, records, previous):
+    """Deliver changes and direct reads while keeping scoped history discoverable."""
+    pending = role_wake(inbox, previous)
+    positions = {entry["reference"]["path"]: index for index, entry in enumerate(records)}
+    last = len(records) - 1
+    receipt = previous or {}
+    seen = receipt.get("seen", {})
+    cursor = receipt.get("delivery_cursor")
+    if cursor is None:
+        # Older receipts only recorded explicit acknowledgements. An unknown
+        # boundary starts from current history instead of replaying it all.
+        cursor = max((positions.get(ref.get("path"), -1) for ref in seen.values()), default=-1)
+        if cursor < 0:
+            cursor = last
+    carry = receipt.get("undelivered_feedback", ())
+    history = sorted(
+        ((subject, positions.get(row["ref"].get("path"), -1)) for subject, row in pending.items()
+         if subject.startswith("feedback:") and subject not in inbox["targets"]),
+        key=lambda item: item[1], reverse=True,
+    )
+    decision_refs = {subject for subject, _ in history if current[subject].get("decision_relevant")}
+    featured = [subject for subject, _ in history if subject in decision_refs][:3]
+    deferred = {subject for subject, index in history
+                if index <= cursor and subject not in carry and subject not in featured}
+    return {
+        **inbox,
+        "messages": {key: row for key, row in pending.items() if key not in deferred},
+        "delivery_cursor": last,
+        **({"historical_feedback": {"count": len(deferred), "targets": inbox["targets"]}} if deferred else {}),
+    }
+
+
 def role_observation(inbox, *, observed_refs, previous=None, watch=None):
     """Produce a serializable receipt for a caller's explicitly observed subset."""
     pending = role_wake(inbox, previous)
@@ -236,6 +271,10 @@ def role_observation(inbox, *, observed_refs, previous=None, watch=None):
     details = {**(previous or {}).get("seen_details", {}), **{
         subject: pending[subject]["detail_ref"] for subject in observed_refs if "detail_ref" in pending[subject]
     }}
+    cursor = inbox.get("delivery_cursor")
     return {"schema": _SCHEMA, "project_id": inbox["project_id"], "role": inbox["role"],
             "watch": sorted(set(targets)), "seen": {**_previous(inbox, previous), **observed_refs},
-            **({"seen_details": details} if details else {})}
+            **({"seen_details": details} if details else {}),
+            **({"delivery_cursor": cursor, "undelivered_feedback": sorted(
+                key for key in pending.keys() - observed_refs.keys() if key.startswith("feedback:"))}
+               if cursor is not None else {})}

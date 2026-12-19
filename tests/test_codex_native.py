@@ -83,6 +83,46 @@ def test_role_turn_gives_tools_the_host_store_configuration(tmp_path):
     assert json.loads((tmp_path / "proposal.json").read_bytes())["standing_task"] == "Use local inputs only"
 
 
+def test_role_repairs_rejected_proposal_in_thread_without_redelivering_history(tmp_path):
+    calls = []
+    evidence = []
+
+    class Client:
+        role_instructions = "Bound role"
+        deadline = native.monotonic() + 120
+
+        def call(self, method, params):
+            calls.append(params)
+            return {"turn": {"id": str(len(calls))}}
+
+        def turn_end(self, thread, turn):
+            return {"1": "invalid observation", "2": "valid observation"}[turn]
+
+        def log(self, event, **detail):
+            evidence.append(event)
+
+    def apply(proposal, inbox):
+        if proposal == "invalid observation":
+            raise ValueError("observation conditions must list nonempty text")
+        assert proposal == "valid observation"
+        assert "feedback:current" in inbox["messages"]
+        return {"has_next_action": True}
+
+    scope = {"role": "capability", "messages": {"feedback:current": {"summary": "Observation"}},
+             "work_binding": {"run": "run"}, "current_state": {"root_requirement": "Known goal"}}
+    output = tmp_path / "proposal.json"
+    assert native.role_turn(Client(), "existing-thread", tmp_path, "Research", scope, output,
+                            proposal_owner=apply) == 0
+    assert [call["threadId"] for call in calls] == ["existing-thread"] * 2
+    assert "array of nonempty strings" in calls[0]["input"][0]["text"]
+    repair = calls[1]["input"][0]["text"]
+    assert "observation conditions must list nonempty text" in repair
+    assert "Known goal" not in repair
+    assert json.loads(output.read_bytes())["proposal"] == "invalid observation"
+    assert json.loads((tmp_path / "proposal.repair.json").read_bytes())["proposal"] == "valid observation"
+    assert "native_role_proposal_rejected" in evidence
+
+
 def test_role_wait_rechecks_scope_until_update_without_model(monkeypatch):
     scopes = iter(({"messages": {}}, {"messages": {"feedback:peer": {}}}))
     clock = []

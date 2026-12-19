@@ -253,14 +253,20 @@ class AppServer:
             self.context_episode = episode
         episode.update(pending=True, request=request)
         self.log("context_threshold_detected", **fields, active=active, prior_actions=episode["actions"])
-        if not active or episode["actions"] or getattr(self, "role_native", False):
+        role = getattr(self, "role_native", False)
+        if not active or episode["actions"] or (role and not getattr(self, "role_development", False)):
             return True
         message = (f"The most recent measured model input reached the configured {threshold:,}-token "
-                   "checkpoint. Let necessary active tools settle safely. Record useful capabilities, "
-                   "findings and unfinished work in the existing project trees. End this turn at the "
-                   "next safe boundary with compact_continue or rebase_continue and relevant focus. "
-                   "If the entire bound goal is resolved, use the usual terminal disposition.")
-        if recovery := getattr(self, "compaction_recovery", None):
+                   "checkpoint. Let necessary active tools settle safely. ")
+        if role:
+            message += ("At a useful checkpoint, retain the findings, pending work and exact local artifact paths "
+                        "in the existing role proposal. If more work is worthwhile, set next_action so a fresh "
+                        "thread can resume by reading those artifacts. Finish any indispensable active work first.")
+        else:
+            message += ("Record useful capabilities, findings and unfinished work in the existing project trees. "
+                        "End this turn at the next safe boundary with compact_continue or rebase_continue and "
+                        "relevant focus. If the entire bound goal is resolved, use the usual terminal disposition.")
+        if not role and (recovery := getattr(self, "compaction_recovery", None)):
             before, after = recovery
             message += (f" In the last measured compaction recovery, input changed from {before:,} "
                         f"to {after:,} tokens. If settled project records can carry the next step, "
@@ -768,7 +774,7 @@ def _role_record_links(record):
 
 def role_context(config, role, focus, previous, *, clock_check=False):
     from cgkn.application.agent_context import _ordinary_project
-    from cgkn.application.role_inbox import _current_work, project_role_inbox, project_role_state, role_wake
+    from cgkn.application.role_inbox import _current_work, project_role_inbox, project_role_state, role_delivery
 
     project, workspace, _, run, _, _, records, _ = _ordinary_project(config, "status")
     targets = focus or (previous or {}).get("watch", ())
@@ -776,7 +782,9 @@ def role_context(config, role, focus, previous, *, clock_check=False):
     current, _ = projection
     inbox = project_role_inbox(records, project_id=project["project_id"], role=role, targets=targets,
                                workspace=workspace, projection=projection)
-    scope = {**inbox, "messages": role_wake(inbox, previous)}
+    scope = role_delivery(inbox, current, records, previous)
+    if last_result := (previous or {}).get("last_result"):
+        scope["last_result"] = last_result
     directions = _role_work_binding(current, targets)
     if directions:
         anchors = set(directions)
@@ -951,6 +959,9 @@ def wait_for_role_context(config, role, focus, previous, *, deadline, wait=False
             return {**scope, "trigger": trigger or "public_update"}
         if changed or not wait or remaining <= 0:
             return scope
+        if previous is None and "delivery_cursor" in scope:
+            previous = {"schema": "VeriArborRoleObservation@1", "project_id": scope["project_id"],
+                        "role": role, "seen": {}, "delivery_cursor": scope["delivery_cursor"]}
         delay = (clock.state["next_due"] - clock.now()
                  if clock and clock.state["next_due"] is not None else remaining)
         sleep(min(4, remaining, max(.01, delay)))
@@ -974,16 +985,24 @@ def _publish_role_json(path, value):
 def role_turn(server, thread, cwd, task, scope, output, *, config=None, previous=None, proposal_owner=None,
               development=False, resources=(), standing_task=None, allow_wait=False, clock=False):
     """Run one bounded native role decision. The Host separately verifies and commits."""
+    from cgkn.state.project_evidence import PROJECT_OBSERVATION_FIELDS, PROJECT_RECORD_REQUIRED
+
     work_binding = scope.get("work_binding") if getattr(server, "role_instructions", None) else None
     if getattr(server, "role_instructions", None) and not work_binding:
         raise ValueError("Signed role work requires a current goal, capability or linked Work")
     if not work_binding:
         scope = {key: value for key, value in scope.items() if key != "work_binding"}
-    public = json.dumps(scope, ensure_ascii=False, separators=(",", ":"))
+    public_scope = {key: value for key, value in scope.items() if key != "delivery_cursor"}
+    state_identity = (thread, stable_hash(scope.get("current_state")))
+    if getattr(server, "role_current_state", None) == state_identity:
+        public_scope.pop("current_state", None)
+    public = json.dumps(public_scope, ensure_ascii=False, separators=(",", ":"))
     binding = (f"\nHost-bound project configuration: {json.dumps(str(config), ensure_ascii=False)}. "
                f"Host Python interpreter: {json.dumps(sys.executable, ensure_ascii=False)}. "
                "For project Store reads, use this interpreter to run -X utf8 -m veriarbor and explicitly pass this configuration. "
                f"To resolve delivered feedback keys directly, use status --role-inbox {scope['role']} --focus with those keys. "
+               "For related historical feedback, use the same command with the scoped Work or capability. "
+               "Filter that local result for the needed summary, then explicitly read the selected feedback key or evidence. "
                "The workspace defaults may resolve to a different Store or an interpreter without role verification."
                if config is not None else "")
     action_contract = (
@@ -1025,14 +1044,17 @@ def role_turn(server, thread, cwd, task, scope, output, *, config=None, previous
               "(observed_subjects, exact keys from this turn's messages only), and a proposed ordinary project record "
               "(record or null). You may include watch, a list of kind:id targets for future checks. "
               "Use implementation:<capability-id> for changes to registered implementation files only. "
+              "Inside record, include kind and its required nonempty fields: "
+              + json.dumps(PROJECT_RECORD_REQUIRED, separators=(",", ":")) + ". "
               "Use bare IDs in record goal_refs and capability_refs. Choose a record appropriate to your authority: "
               "Sunshine may revise goals; Capability may maintain capabilities, skills and Work; all roles may write feedback. "
               "When revising an existing goal or capability, set base_ref to that record's current ref "
               "(its path and sha256). Use the record's own ref, never a Work or inbox detail ref. "
               "A new Sunshine goal requires test_objective with behavior, conditions, supports and refutes. "
               "Keep test methods, datasets and scores outside goal semantics. "
-              "A feedback record can include observation with kind observed and evidence entries {path, sha256} "
-              "for actual workspace-relative artifacts. Run ordinary status --workspace-evidence PATH repeatedly "
+              "A feedback record may include observation. Its complete field contract is "
+              + json.dumps(PROJECT_OBSERVATION_FIELDS, separators=(",", ":")) + ". "
+              "Use the top-level record summary for prose. Run ordinary status --workspace-evidence PATH repeatedly "
               "in a single command to generate the exact JSON array for observation.evidence. "
               "Put hypotheses and reconsideration conditions in reason. "
               "For a consequential user choice, scoped feedback may include a question with kind goal, feasibility, "
@@ -1046,21 +1068,44 @@ def role_turn(server, thread, cwd, task, scope, output, *, config=None, previous
     wire = prompt.encode("utf-8")
     server.log("native_role_payload", thread=thread, role=scope["role"], prompt_bytes=len(wire),
                prompt_sha256=hashlib.sha256(wire).hexdigest(), public_messages=len(scope["messages"]),
+               history_on_demand=scope.get("historical_feedback", {}).get("count", 0),
                project=scope.get("project_id"), work_binding=work_binding)
     result = server.call("turn/start", {"threadId": thread, "cwd": str(cwd),
                          "input": [{"type": "text", "text": prompt}]})
+    server.role_current_state = state_identity
     turn = result["turn"]["id"]
     final = server.turn_end(thread, turn)
-    _publish_role_json(output, {"role": scope["role"], "thread": thread, "turn": turn,
-                               "proposal": final, "inbox": scope, "previous": previous,
-                               "signed_session": bool(work_binding),
-                               **({"standing_task": standing_task} if standing_task is not None else {}),
-                               **({"allow_wait": True} if allow_wait else {}),
-                               **({"allow_review": True} if clock else {}),
-                               "acceptance_authority": False})
+    saved = {"role": scope["role"], "thread": thread, "turn": turn,
+             "proposal": final, "inbox": scope, "previous": previous,
+             "signed_session": bool(work_binding),
+             **({"standing_task": standing_task} if standing_task is not None else {}),
+             **({"allow_wait": True} if allow_wait else {}),
+             **({"allow_review": True} if clock else {}),
+             "acceptance_authority": False}
+    _publish_role_json(output, saved)
     server.log("native_role_settled", thread=thread, turn=turn, role=scope["role"])
     if proposal_owner is not None:
-        updated = proposal_owner(final, scope)
+        try:
+            updated = proposal_owner(final, scope)
+        except ValueError as error:
+            if not work_binding or clock or monotonic() >= server.deadline:
+                raise
+            reason = str(error)
+            server.log("native_role_proposal_rejected", thread=thread, turn=turn,
+                       role=scope["role"], proposal=str(output), reason=reason)
+            correction = (
+                "The Store rejected that proposal. Correct its JSON in this thread without repeating tools, "
+                "changing the research judgment, or acknowledging undelivered subjects. "
+                "Return the complete corrected proposal. Validation error: " + reason
+            )
+            turn = server.call("turn/start", {"threadId": thread, "cwd": str(cwd),
+                               "input": [{"type": "text", "text": correction}]})["turn"]["id"]
+            final = server.turn_end(thread, turn)
+            repaired = output.with_name(output.stem + ".repair" + output.suffix)
+            _publish_role_json(repaired, {**saved, "turn": turn, "proposal": final, "rejected": str(output)})
+            if monotonic() >= server.deadline:
+                raise TimeoutError("Authorization ended before settling the corrected proposal")
+            updated = proposal_owner(final, scope)
         server.log("native_role_disposition", thread=thread, turn=turn, role=scope["role"], **updated)
     return 0
 
@@ -1197,6 +1242,9 @@ def commit_role_turn(config, final, inbox, previous, *, signer, observed_output,
     if value["record"] is not None:
         reference = record_agent_work(store, inbox["project_id"], run, workspace, value["record"],
                                       role_signer=(inbox["role"], signer))
+        receipt["last_result"] = reference
+    elif (previous or {}).get("last_result"):
+        receipt["last_result"] = previous["last_result"]
     _publish_role_json(observed_output, receipt)
     return {"reference": reference, "observed_messages": len(references), "has_next_action": action is not None}
 
@@ -1564,6 +1612,7 @@ def main(argv=None):
             server = AppServer(process, deadline, evidence,
                                context_threshold=args.context_threshold if args.goal or args.role_inbox else 0)
             server.role_native = bool(args.role_inbox)
+            server.role_development = args.role_turns > 1
             if public is not None and key is not None:
                 server.role_instructions = _role_instructions(public["role"], public["project_id"], work_binding["run"])
             try:

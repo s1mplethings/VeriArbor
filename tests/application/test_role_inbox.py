@@ -245,3 +245,32 @@ def test_explicit_feedback_read_expands_peer_summary_and_recovers_own_finding(mo
     assert main(["status", "--config", "fixture.json", "--role-inbox", "worm",
                  "--focus", "capability:extract"]) == 0
     assert not json.loads(capsys.readouterr().out)["messages"]
+
+
+def test_widened_native_delivery_preserves_new_feedback_and_historical_reads(tmp_path, monkeypatch):
+    from cgkn.application import agent_context
+    from veriarbor.codex_native import role_context
+
+    store = FileRunStore(tmp_path / "store")
+    _record(store, "source", "capability", "extract", ports={"out": "frames"})
+    _record(store, "task", "work", "active", goal_refs=["root"], capability_refs=["extract"])
+    for i in range(15):
+        _record(store, f"past-{i}", "feedback", f"past-{i}", goal_refs=["root"], reason="History " * 20)
+    monkeypatch.setattr(agent_context, "_ordinary_project", lambda *_: (
+        {"project_id": "fixture", "root_goal": "Finish"}, tmp_path, store, "run", None, None,
+        store.project_records("fixture"), None,
+    ))
+    first = role_context("fixture.json", "capability", ["capability:extract"], None)
+    receipt = role_observation(first, observed_refs={}, watch=["work:active", "goal:root"])
+    _record(store, "new", "feedback", "new", goal_refs=["root"], reason="A changed result")
+    wider = role_context("fixture.json", "capability", (), receipt)
+    assert wider["historical_feedback"]["count"] == 15
+    assert wider["messages"]["feedback:new"]["reason"] == "A changed result"
+    current = wider["current_state"]["records"].get("capability:extract", {})
+    notified = wider["messages"].get("capability:extract", {})
+    assert {**current, **notified}["ports"] == {"out": "frames"}
+    assert "feedback:past-0" not in wider["messages"]
+    unread = role_observation(wider, observed_refs={}, previous=receipt)
+    assert "feedback:new" in role_context("fixture.json", "capability", (), unread)["messages"]
+    old = role_context("fixture.json", "capability", ["feedback:past-0"], unread)
+    assert old["messages"]["feedback:past-0"]["reason"] == "History " * 20

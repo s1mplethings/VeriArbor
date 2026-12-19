@@ -33,6 +33,16 @@ delegated objective. The caller owns further research and supplies the task
 and goal to any hosted session or Runtime-managed child. Permissions continue
 to come from existing authorization.
 
+Native role subscriptions define what a role can discover. Indirect historical
+feedback is available through the scoped inbox and exact evidence reads. Native
+turns deliver explicitly requested records, recent decision-relevant feedback,
+and linked feedback revised since the role's receipt. Unacknowledged delivered
+feedback remains pending. At a context checkpoint, the role can settle its
+findings and continue from the same scope, receipt and evidence in a fresh
+Runtime thread. Store validation remains the signing boundary. A signed role
+without a clock can correct a rejected proposal in the live thread. The
+original proposal and the correction remain independently readable.
+
 The execution permits, Planner, proposals and qualification described below
 apply when using the explicit strict audit or governed execution interfaces.
 Historical audit records can be read during ordinary work. See the

@@ -586,10 +586,24 @@ def _validate_resource_refs(store, workspace, refs):
             raise ValueError('resource reference must identify a Provider call or a runtime artifact')
 
 
+PROJECT_OBSERVATION_KINDS = ('observed', 'hypothesis')
+PROJECT_RECORD_REQUIRED = {'work': ('id',), 'feedback': ('id', 'summary'),
+                           'goal': ('id', 'summary'), 'capability': ('id', 'summary'),
+                           'skill': ('id', 'summary')}
+PROJECT_OBSERVATION_FIELDS = {
+    'kind': 'required; observed or hypothesis',
+    'conditions': 'array of nonempty strings',
+    'limitations': 'array of nonempty strings',
+    'measurements': 'object with named values',
+    'uncertainty': 'nonempty string',
+    'evidence': 'array of workspace-relative {path, sha256} objects; required for observed',
+}
+
+
 def _observation_evidence(observation):
-    if not isinstance(observation, dict) or observation.get('kind') not in ('observed', 'hypothesis'):
+    if not isinstance(observation, dict) or observation.get('kind') not in PROJECT_OBSERVATION_KINDS:
         raise ValueError('invalid project observation: use an object with kind observed or hypothesis')
-    allowed = {'kind', 'measurements', 'conditions', 'limitations', 'uncertainty', 'evidence'}
+    allowed = PROJECT_OBSERVATION_FIELDS.keys()
     if extra := observation.keys() - allowed:
         raise ValueError(f'invalid project observation fields: {", ".join(sorted(extra))}. '
                          f'Allowed fields: {", ".join(sorted(allowed))}')
@@ -809,7 +823,7 @@ def record_agent_work(store, project_id, run_id, workspace, record, *, role_sign
     if record.keys() - allowed:
         raise ValueError('unknown project record fields: ' + ', '.join(sorted(record.keys() - allowed)))
     kind = record.get('kind')
-    if kind not in {'work', 'feedback', 'goal', 'capability', 'skill'}:
+    if not isinstance(kind, str) or kind not in PROJECT_RECORD_REQUIRED:
         raise ValueError('project record kind must be work, feedback, goal, capability or skill')
     validate_test_objective(record)
     if kind == 'work':
@@ -818,7 +832,7 @@ def record_agent_work(store, project_id, run_id, workspace, record, *, role_sign
             raise ValueError('Work only links goals or capabilities; record project knowledge in the trees or feedback')
         if not (record.get('goal_refs') or record.get('capability_refs')):
             raise ValueError('Work requires a goal or capability reference')
-    for key in (('id',) if kind == 'work' else ('id', 'summary')):
+    for key in PROJECT_RECORD_REQUIRED[kind]:
         if not isinstance(record.get(key), str) or not record[key].strip():
             raise ValueError(f'project record requires {key}')
     store._validate_segment(record['id'])
